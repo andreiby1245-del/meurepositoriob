@@ -5,14 +5,33 @@ import { randomUUID } from 'node:crypto';
 import { reply } from '@/bot/engine.mjs';
 import { detectIntent, runAiAssistant } from '@/bot/ai.mjs';
 import { normalizeChannels, normalizeChannelEntry } from '@/bot/channel.mjs';
+import { resolveIntervals, resolvePoints, resolveLimits, upgradeBuiltinTexts } from '@/bot/defaults.mjs';
 import {
-  initialWorkspace, guideIds, zones, COMMAND_RENAMES,
+  initialWorkspace, guideIds, zones, COMMAND_RENAMES, activeCommands,
   type Workspace, type LogEntry, type BotCommand, type BotSettings, type BotChannel, type VoicePreset,
 } from './model';
 
 export class InputError extends Error {}
 const local = eq(workspaces.id, 'local');
-const VOICE_IDS: VoicePreset[] = ['natural', 'warm', 'bright', 'calm'];
+const VOICE_IDS: VoicePreset[] = ['natural', 'warm', 'bright', 'calm', 'fun'];
+const NOTIFY_MODES = ['smart', 'always', 'never'] as const;
+
+/** Ajustes da versão 2.2 (voz inteligente, pontos, intervalos e limites). Chaves de IA não passam por aqui: no painel online elas vêm de variáveis de ambiente. */
+function extraSettings(s: Partial<BotSettings>, fallback: Partial<BotSettings>) {
+  const notify = NOTIFY_MODES.find(mode => mode === s.pointsNotify) ?? fallback.pointsNotify ?? 'smart';
+  return {
+    smartVoice: typeof s.smartVoice === 'boolean' ? s.smartVoice : fallback.smartVoice !== false,
+    smartVoicePreset: VOICE_IDS.includes(s.smartVoicePreset as VoicePreset) ? (s.smartVoicePreset as VoicePreset) : (fallback.smartVoicePreset ?? 'fun'),
+    stickerTextOverlay: typeof s.stickerTextOverlay === 'boolean' ? s.stickerTextOverlay : fallback.stickerTextOverlay === true,
+    pointsNotify: notify,
+    strictCommands: typeof s.strictCommands === 'boolean' ? s.strictCommands : fallback.strictCommands !== false,
+    gameAnswersWithoutPrefix: typeof s.gameAnswersWithoutPrefix === 'boolean' ? s.gameAnswersWithoutPrefix : fallback.gameAnswersWithoutPrefix === true,
+    aiGroupLearning: typeof s.aiGroupLearning === 'boolean' ? s.aiGroupLearning : fallback.aiGroupLearning !== false,
+    intervals: resolveIntervals({ intervals: s.intervals ?? fallback.intervals }),
+    points: resolvePoints({ points: s.points ?? fallback.points }),
+    limits: resolveLimits({ limits: s.limits ?? fallback.limits }),
+  };
+}
 
 function normalizeSettings(raw: Partial<BotSettings> | undefined, fallback: BotSettings): BotSettings {
   const s = raw || {};
@@ -32,13 +51,9 @@ function normalizeSettings(raw: Partial<BotSettings> | undefined, fallback: BotS
     voicePreset: voice,
     voiceHumanized: typeof s.voiceHumanized === 'boolean' ? s.voiceHumanized : fallback.voiceHumanized !== false,
     pairingPhone: typeof s.pairingPhone === 'string' ? s.pairingPhone.replace(/\D/g, '').slice(0, 15) || undefined : fallback.pairingPhone,
-    commandsOnly: typeof s.commandsOnly === 'boolean' ? s.commandsOnly : fallback.commandsOnly !== false,
-    geminiKey: s.geminiKey ? String(s.geminiKey).trim().slice(0, 240) : (fallback.geminiKey || undefined),
-    groqKey: s.groqKey ? String(s.groqKey).trim().slice(0, 240) : (fallback.groqKey || undefined),
-    aiDailyLimit: Number.isFinite(Number(s.aiDailyLimit)) && Number(s.aiDailyLimit) >= 0
-      ? Math.min(1000, Math.round(Number(s.aiDailyLimit))) : (fallback.aiDailyLimit ?? 25),
     primaryGroupJid: typeof s.primaryGroupJid === 'string' && /^\d+(?:-\d+)?@g\.us$/.test(s.primaryGroupJid.trim())
       ? s.primaryGroupJid.trim() : fallback.primaryGroupJid,
+    ...extraSettings(s, fallback),
   };
 }
 
@@ -62,8 +77,8 @@ export async function getWorkspace(): Promise<Workspace> {
     if (JSON.stringify(normalized) !== JSON.stringify(w.channels)) { w.channels = normalized; changed = true; }
   }
 
-  for (const module of defaults.modules) {
-    if (!w.modules.some(item => item.id === module.id)) { w.modules.push(module); changed = true; }
+  for (const defaultModule of defaults.modules) {
+    if (!w.modules.some(item => item.id === defaultModule.id)) { w.modules.push(defaultModule); changed = true; }
   }
 
   // Rename legacy command names → short aliases
@@ -112,6 +127,8 @@ export async function getWorkspace(): Promise<Workspace> {
       changed = true;
     }
   }
+  // Textos padrão que ninguém editou acompanham as novidades (ex.: !fs agora corta vídeos longos).
+  if (upgradeBuiltinTexts(w.commands)) changed = true;
 
   const nextSettings = normalizeSettings(w.settings, defaults.settings);
   if (w.settings?.author === 'Desenvolvedor' || !w.settings?.author) {
@@ -142,7 +159,7 @@ export async function getWorkspace(): Promise<Workspace> {
       id: randomUUID(),
       at: new Date().toISOString(),
       level: 'OK',
-      text: 'Comandos atualizados (!f !a !b !p !fs !fst) · Autoria Andrey · sync automático do Painel.',
+      text: 'Workspace sincronizado: comandos, jogos (!rank !jogos) e ajustes da versão 2.2 em dia.',
     });
     w.logs = w.logs.slice(-200);
     await db.update(workspaces).set({ data: w, updatedAt: new Date() }).where(local);
@@ -220,6 +237,7 @@ export async function updateWorkspace(payload: unknown): Promise<Workspace> {
           voiceHumanized: typeof s.voiceHumanized === 'boolean' ? s.voiceHumanized : w.settings.voiceHumanized !== false,
           pairingPhone: typeof s.pairingPhone === 'string' ? s.pairingPhone.replace(/\D/g, '').slice(0, 15) || undefined : w.settings.pairingPhone,
           primaryGroupJid: typeof s.primaryGroupJid === 'string' ? s.primaryGroupJid.trim().slice(0, 80) || undefined : w.settings.primaryGroupJid,
+          ...extraSettings(s as Partial<BotSettings>, w.settings),
         };
         if (w.settings.pairingPhone && !/^\d{10,15}$/.test(w.settings.pairingPhone)) {
           throw new InputError('Número para o código: use de 10 a 15 dígitos incluindo DDI e DDD.');
@@ -334,6 +352,13 @@ export async function updateWorkspace(payload: unknown): Promise<Workspace> {
       case 'test': {
         const text = field(a.input, 'Mensagem', 500);
         log(w, 'CMD', text);
+        // Simula o modo "só comandos": o que não é prefixo + comando ativo é ignorado, como no WhatsApp.
+        const strict = w.settings.strictCommands !== false;
+        const typed = text.startsWith(w.settings.prefix) ? text.slice(w.settings.prefix.length).split(/\s+/)[0].toLowerCase() : null;
+        if (strict && !(typed && activeCommands(w).some(c => c.name === typed))) {
+          log(w, 'WARN', `Ignorada: no modo "só comandos" o bot só age em mensagens que começam com ${w.settings.prefix} e são um comando ativo.`);
+          break;
+        }
         const response = reply(w, text);
         if (response !== null) {
           log(w, 'BOT', response);

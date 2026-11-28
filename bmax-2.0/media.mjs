@@ -14,6 +14,10 @@ const ANIMATED_BYTES = 500 * 1024;
 const SOUND_STICKER_BYTES = 850 * 1024;
 const MAX_INPUT_PIXELS = 20_000_000;
 const MAX_PUBLIC_VIDEO = 15 * 1024 * 1024;
+const MAX_TRIM_INPUT = 64 * 1024 * 1024;
+// Nível de compressão do WebP animado. Com o nível 6 (anterior) o FFmpeg ficava dezenas de vezes mais
+// lento — um clipe de 10 s não terminava em 40 s — para ganhar cerca de 2% de tamanho. O 4 é o padrão da libwebp.
+const WEBP_ANIM_LEVEL = '4';
 
 const WA_EXIF_HEADER = Buffer.from([
   0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
@@ -233,7 +237,7 @@ export async function makeAnimatedCardFromImage(source, text = '', meta = {}) {
       '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
       '-loop', '1', '-t', '0.4', '-i', inFile,
       '-vf', 'fps=5,scale=512:512,format=yuva420p',
-      '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '68', '-compression_level', '6',
+      '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '68', '-compression_level', WEBP_ANIM_LEVEL,
       outFile,
     ], 12_000);
     const raw = await readFile(outFile);
@@ -255,7 +259,7 @@ export async function makeAnimatedTextSticker(text, meta = {}) {
       '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
       '-loop', '1', '-t', '0.4', '-i', inFile,
       '-vf', 'fps=5,scale=512:512,format=yuva420p',
-      '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '76', '-compression_level', '6',
+      '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '76', '-compression_level', WEBP_ANIM_LEVEL,
       outFile,
     ], 12_000);
     const raw = await readFile(outFile);
@@ -265,6 +269,65 @@ export async function makeAnimatedTextSticker(text, meta = {}) {
   }
 }
 
+const VOICE_CARD_PALETTES = [
+  { bg: ['#17301a', '#0f1711'], line: '#b6ed85', bars: ['#b6ed85', '#8fdc6a', '#d9f7b8'] },
+  { bg: ['#2b1740', '#140d1f'], line: '#d6a4ff', bars: ['#d6a4ff', '#ff9ad5', '#f3dcff'] },
+  { bg: ['#10283d', '#0b141d'], line: '#7fd4ff', bars: ['#7fd4ff', '#62f0d2', '#d2f1ff'] },
+  { bg: ['#3d2410', '#1d120b'], line: '#ffc27a', bars: ['#ffc27a', '#ff8f6b', '#ffe6c2'] },
+  { bg: ['#3a1220', '#1c0b11'], line: '#ff8fa8', bars: ['#ff8fa8', '#ffc46b', '#ffd9e1'] },
+];
+
+/**
+ * Quadros (PNG) do "cartão de voz": um equalizador colorido e SEM texto, usado
+ * no !fst quando não há foto. A cor e o movimento variam conforme a frase.
+ */
+export async function renderVoiceCardFrames(seedText = '', frames = 8) {
+  const seed = createHash('sha1').update(String(seedText)).digest();
+  const palette = VOICE_CARD_PALETTES[seed[0] % VOICE_CARD_PALETTES.length];
+  const bars = 7;
+  const barWidth = 34;
+  const gap = 18;
+  const startX = Math.round((512 - (bars * barWidth + (bars - 1) * gap)) / 2);
+  const out = [];
+  for (let f = 0; f < frames; f++) {
+    const rects = Array.from({ length: bars }, (_, i) => {
+      const wave = Math.sin((f / frames) * Math.PI * 2 + i * 0.9 + seed[1 + i] / 40);
+      const centre = 1 - Math.abs(i - (bars - 1) / 2) / bars;
+      const height = Math.round(56 + (wave * 0.5 + 0.5) * 190 * (0.55 + centre * 0.45));
+      return `<rect x="${startX + i * (barWidth + gap)}" y="${Math.round(256 - height / 2)}" width="${barWidth}" height="${height}" rx="17" fill="${palette.bars[i % palette.bars.length]}"/>`;
+    }).join('');
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">` +
+      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palette.bg[0]}"/><stop offset="1" stop-color="${palette.bg[1]}"/></linearGradient></defs>` +
+      `<rect x="26" y="26" width="460" height="460" rx="124" fill="url(#g)" stroke="${palette.line}" stroke-width="8"/>` +
+      rects +
+      `</svg>`;
+    out.push(await sharp(Buffer.from(svg)).resize(512, 512).png().toBuffer());
+  }
+  return out;
+}
+
+export async function makeVoiceCardSticker(meta = {}, options = {}) {
+  const frames = await renderVoiceCardFrames(options.seed ?? Date.now());
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-voz-'));
+  const outFile = join(dir, 'voz.webp');
+  try {
+    for (let i = 0; i < frames.length; i++) {
+      await writeFile(join(dir, `q${String(i).padStart(2, '0')}.png`), frames[i], { mode: 0o600 });
+    }
+    await run(ffmpegPath(), [
+      '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+      '-framerate', '8', '-i', join(dir, 'q%02d.png'),
+      '-vf', 'scale=512:512,format=yuva420p',
+      '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '74', '-compression_level', WEBP_ANIM_LEVEL,
+      outFile,
+    ], 15_000);
+    const raw = await readFile(outFile);
+    return await attachStickerMetadata(raw, { ...meta, width: 512, height: 512 });
+  } finally {
+    await safeCleanup(dir);
+  }
+}
 function ffmpegPath() {
   if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
   if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
@@ -550,6 +613,10 @@ export function buildHumanVoiceFilter(preset = 'natural') {
       pitch: 0.962, tempo: 1.052, warm: 3.0, presence: 1.2, air: -2.8,
       comp: 'threshold=-20dB:ratio=3.0:attack=22:release=260:makeup=2.4', vol: 1.10,
     },
+    fun: {
+      pitch: 1.075, tempo: 0.985, warm: 1.2, presence: 3.0, air: 0.6,
+      comp: 'threshold=-17dB:ratio=2.6:attack=9:release=150:makeup=2.2', vol: 1.16,
+    },
   };
   const p = presets[preset] || presets.natural;
 
@@ -688,7 +755,94 @@ export const VOICE_PRESETS = [
   { id: 'warm', label: 'Grave e acolhedora', description: 'Mais corpo e calor na voz, ritmo tranquilo.' },
   { id: 'bright', label: 'Clara e animada', description: 'Mais presença e brilho, ritmo levemente rápido.' },
   { id: 'calm', label: 'Calma e suave', description: 'Ritmo pausado, ideal para recados e avisos.' },
+  { id: 'fun', label: 'Divertida', description: 'Mais aguda e animada — a voz das figurinhas narradas pela IA.' },
 ];
+
+/**
+ * Entende o trecho pedido depois do comando: "20", "20s", "0:20", "5-12" ou "0:05-0:12".
+ * Um número só é o ponto de início. Devolve { start, seconds } ou null quando não é um tempo.
+ */
+export function parseClipRange(text, maxSeconds = 10) {
+  const value = String(text ?? '').trim().toLowerCase().replace(/\s+/g, '');
+  if (!value || value.length > 15) return null;
+  const toSeconds = part => {
+    let match = part.match(/^(\d{1,3}):([0-5]\d)$/);
+    if (match) return Number(match[1]) * 60 + Number(match[2]);
+    match = part.match(/^(\d{1,4})(?:[.,](\d))?s?$/);
+    if (match) return Number(match[1]) + (match[2] ? Number(match[2]) / 10 : 0);
+    return null;
+  };
+  const parts = value.split('-');
+  if (parts.length > 2) return null;
+  const start = toSeconds(parts[0]);
+  if (start === null || start > 3 * 3600) return null;
+  let seconds = maxSeconds;
+  if (parts.length === 2) {
+    const end = toSeconds(parts[1]);
+    if (end === null || end <= start) return null;
+    seconds = Math.min(maxSeconds, end - start);
+  }
+  return { start, seconds: Math.max(1, seconds) };
+}
+
+/** 75 → "1:15" */
+export function formatClock(totalSeconds) {
+  const value = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Corta um trecho curto (até 10 s) de um vídeo longo ou pesado (até 64 MB) para ele
+ * poder virar figurinha. Do início do vídeo o corte é uma cópia direta — instantânea e
+ * sem perda. Em outro ponto o trecho é recodificado, para começar exatamente onde foi
+ * pedido (a cópia direta só consegue começar no quadro-chave anterior).
+ */
+export async function trimVideoClip(video, options = {}) {
+  const start = Math.max(0, Number(options.start) || 0);
+  const seconds = Math.max(1, Math.min(10, Number(options.seconds) || 10));
+  if (!Buffer.isBuffer(video) || video.length < 16) throw new Error('Não recebi um vídeo válido para cortar.');
+  if (video.length > MAX_TRIM_INPUT) throw new Error('O vídeo ultrapassa 64 MB. Envie um arquivo menor.');
+  if (video.toString('ascii', 4, 8) !== 'ftyp') throw new Error('O vídeo recebido não é MP4. Envie ou encaminhe um vídeo .mp4.');
+
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-corte-'));
+  const input = join(dir, 'entrada.mp4');
+  const output = join(dir, 'corte.mp4');
+  const head = [
+    '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+    '-ss', start.toFixed(2), '-i', input, '-t', seconds.toFixed(2),
+    '-map', '0:v:0', '-map', '0:a:0?',
+  ];
+  const tail = ['-movflags', '+faststart', '-f', 'mp4', output];
+  const scale = "scale='trunc(min(640,iw)/2)*2':-2";
+  const copy = ['-c', 'copy'];
+  const reencode = [
+    ['-vf', scale, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k'],
+    // FFmpeg sem libx264: codificador nativo, presente em qualquer instalação.
+    ['-vf', scale, '-c:v', 'mpeg4', '-q:v', '5', '-c:a', 'aac', '-b:a', '128k'],
+  ];
+  const recipes = start === 0 ? [copy, ...reencode] : [...reencode, copy];
+
+  try {
+    await writeFile(input, video, { mode: 0o600 });
+    let empty = false;
+    for (const recipe of recipes) {
+      try {
+        await run(ffmpegPath(), [...head, ...recipe, ...tail], 60_000);
+      } catch (error) {
+        if (/não foi encontrado/i.test(String(error?.message))) throw error;
+        continue;
+      }
+      const info = await stat(output).catch(() => null);
+      if (!info || info.size < 2048) { empty = true; break; } // o início passou do fim do vídeo
+      if (info.size > MAX_PUBLIC_VIDEO) continue; // cópia direta de vídeo muito pesado: recodifica menor
+      return await readFile(output);
+    }
+    if (empty) throw new Error('O início escolhido passa do fim do vídeo. Tente um tempo menor.');
+    throw new Error('Não consegui cortar esse vídeo. Confira se é um MP4 válido e tente de novo.');
+  } finally {
+    await safeCleanup(dir);
+  }
+}
 
 export async function makeAnimatedSticker(video, meta = {}, options = {}) {
   const maxSeconds = Math.max(1, Math.min(10, Number(options.maxSeconds || 10)));
@@ -718,7 +872,7 @@ export async function makeAnimatedSticker(video, meta = {}, options = {}) {
       const filter = `fps=${fps},scale=${size}:${size}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${size}:${size}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1,format=yuva420p`;
       await run(
         ffmpegPath(),
-        ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', '0', '-i', input, '-t', String(maxSeconds), '-an', '-vf', filter, '-loop', '0', '-c:v', 'libwebp_anim', '-quality', String(quality), '-compression_level', '6', output],
+        ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', '0', '-i', input, '-t', String(maxSeconds), '-an', '-vf', filter, '-loop', '0', '-c:v', 'libwebp_anim', '-quality', String(quality), '-compression_level', WEBP_ANIM_LEVEL, output],
         24_000
       );
       const info = await stat(output);

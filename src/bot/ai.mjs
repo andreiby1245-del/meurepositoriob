@@ -1,10 +1,13 @@
-import { askSmartAI } from './llm.mjs';
 /**
  * Bmax 2.0 — Inteligência Artificial local
  * Entende linguagem natural, roteia comandos, responde perguntas e melhora a pesquisa.
  * Funciona 100% offline (sem chave) e fica ainda melhor com OPENAI_API_KEY opcional.
  */
 
+import { askLlm, hasLlmProvider, chatSystemPrompt } from './llm.mjs';
+
+// Perguntas que pedem informação de agora: a IA recebe resultados de pesquisa como contexto.
+const NEEDS_FRESH_INFO = /\b(hoje|agora|ontem|amanha|atual|atualmente|noticia|noticias|ultimo|ultima|ultimos|ultimas|recente|recentes|cotacao|preco|quanto custa|quanto esta|placar|resultado|quem ganhou|previsao|lancamento|estreia|202\d)\b/;
 const STOPWORDS = new Set([
   'a', 'o', 'as', 'os', 'um', 'uma', 'uns', 'umas', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
   'por', 'para', 'pra', 'pro', 'com', 'sem', 'sobre', 'entre', 'ate', 'até', 'e', 'ou', 'mas', 'que', 'qual', 'quais',
@@ -98,6 +101,31 @@ const INTENT_PATTERNS = [
       /\b(ia|ai|gpt|inteligencia artificial|inteligência artificial|chat)\b/i,
       /\b(me ajuda|ajuda|responde|responda|resume|resuma|traduz|traduza|escreve|escreva|cria um texto|corrige|corrija)\b/i,
       /\b(o que voce acha|o que você acha|me da uma ideia|me dá uma ideia|dica de|ideias? (de|para|pra))\b/i,
+    ],
+  },
+  {
+    intent: 'ranking',
+    command: 'rank',
+    weight: 0.9,
+    patterns: [
+      /\b(ranking|rank|placar geral|classificacao|classificação)\b/i,
+      /\bquem (esta|está|ta|tá) (na frente|ganhando|em primeiro)\b/i,
+    ],
+  },
+  {
+    intent: 'points',
+    command: 'pontos',
+    weight: 0.9,
+    patterns: [
+      /\b(meus pontos|quantos pontos (eu )?tenho|minha pontuacao|minha pontuação|meu nivel|meu nível|meu perfil)\b/i,
+    ],
+  },
+  {
+    intent: 'games',
+    command: 'jogos',
+    weight: 0.88,
+    patterns: [
+      /\b(quero jogar|bora jogar|vamos jogar|quais jogos|tem jogos?|lista de jogos|jogar alguma coisa)\b/i,
     ],
   },
   {
@@ -324,7 +352,7 @@ const KNOWLEDGE = [
       `1) Confira se o bot está conectado (QR Code no painel)\n` +
       `2) Para som/figurinha animada precisa de *FFmpeg* no PC\n` +
       `3) Para download precisa de *yt-dlp*\n` +
-      `4) Tente ${ctx.prefix}ajuda ou fale naturalmente: "faz figurinha dessa foto"`,
+      `4) Tente ${ctx.prefix}ajuda ou ${ctx.prefix}menu para ver todos os comandos`,
   },
 ];
 
@@ -425,20 +453,16 @@ export async function askOpenAI(prompt, options = {}) {
 /**
  * Pipeline principal da IA: entende → decide → responde.
  */
-function quotaFooter(q, prefix) {
-  if (!q || q.unlimited) return '';
-  if (q.remaining <= 0) return `\n\n⚠️ _Você usou todos os ${q.limit} pedidos de IA de hoje. Amanhã renova! (${prefix}limite)_`;
-  if (q.remaining <= 3) return `\n\n⚠️ _IA: restam só ${q.remaining} de ${q.limit} usos hoje._`;
-  return `\n\n_🧠 IA: ${q.used}/${q.limit} usos hoje_`;
-}
-
 export async function runAiAssistant({
   text,
   context = {},
   settings = {},
   searchImpl,
   history = [],
-  quota,
+  memory = [],
+  groupContext = '',
+  allowLlm = true,
+  explicit = false,
 }) {
   const ctx = {
     name: settings.name || 'Bmax 2.0',
@@ -448,8 +472,11 @@ export async function runAiAssistant({
 
   const detected = detectIntent(text, context);
 
-  // Roteia para comando existente quando a confiança é alta
-  if (detected.command && detected.command !== 'ia' && detected.confidence >= 0.62) {
+  // Roteia para comando existente quando a confiança é alta. Com !ia explícito e uma IA
+  // disponível, perguntas ("o que é", "quando é", "...?") ficam com a IA — que conhece o grupo —
+  // em vez de virar pesquisa; só pedidos de mídia/download continuam sendo desviados.
+  const keepForLlm = explicit && allowLlm && hasLlmProvider(settings) && ['p', 'ajuda', 'menu'].includes(detected.command);
+  if (detected.command && detected.command !== 'ia' && detected.confidence >= 0.62 && !keepForLlm) {
     return {
       mode: 'route',
       command: detected.command,
@@ -460,6 +487,19 @@ export async function runAiAssistant({
     };
   }
 
+  // No modo "só comandos" as dicas mostram apenas comandos; exemplos em linguagem natural
+  // só aparecem quando ela está ligada.
+  const commandsOnly = settings.strictCommands !== false;
+  const shortcuts =
+    `${ctx.prefix}f · figurinha\n` +
+    `${ctx.prefix}fs · figurinha com som\n` +
+    `${ctx.prefix}fst texto · voz humanizada\n` +
+    `${ctx.prefix}a · animar vídeo\n` +
+    `${ctx.prefix}b link · baixar vídeo\n` +
+    `${ctx.prefix}p termo · pesquisa IA\n` +
+    `${ctx.prefix}ia pergunta · conversar com a IA\n` +
+    `${ctx.prefix}jogos · jogos e ${ctx.prefix}rank · ranking`;
+
   if (detected.intent === 'greeting') {
     return {
       mode: 'reply',
@@ -469,11 +509,13 @@ export async function runAiAssistant({
       confidence: detected.confidence,
       reply:
         `${settings.greeting || `Olá! Sou o ${ctx.name}.`}\n\n` +
-        `Pode falar naturalmente, por exemplo:\n` +
-        `• "faz figurinha dessa foto"\n` +
-        `• "baixa esse reel: <link>"\n` +
-        `• "o que é buraco negro?"\n` +
-        `• "${ctx.prefix}fst Bom dia galera"`,
+        (commandsOnly
+          ? `Envie *${ctx.prefix}menu* para ver os comandos.`
+          : `Pode falar naturalmente, por exemplo:\n` +
+            `• "faz figurinha dessa foto"\n` +
+            `• "baixa esse reel: <link>"\n` +
+            `• "o que é buraco negro?"\n` +
+            `• "${ctx.prefix}fst Bom dia galera"`),
     };
   }
 
@@ -485,41 +527,51 @@ export async function runAiAssistant({
       intent: 'help',
       confidence: detected.confidence,
       reply:
-        `🤖 *${ctx.name} — IA + comandos*\n\n` +
-        `*Fale natural:*\n` +
-        `• "faz figurinha dessa foto"\n` +
-        `• "figurinha com som desse vídeo"\n` +
-        `• "figurinha falando: bom dia"\n` +
-        `• "baixa esse tiktok: <link>"\n` +
-        `• "o que é fotossíntese?"\n\n` +
+        `🤖 *${ctx.name} — ${commandsOnly ? 'comandos' : 'IA + comandos'}*\n\n` +
+        (commandsOnly
+          ? ''
+          : `*Fale natural:*\n` +
+            `• "faz figurinha dessa foto"\n` +
+            `• "figurinha com som desse vídeo"\n` +
+            `• "figurinha falando: bom dia"\n` +
+            `• "baixa esse tiktok: <link>"\n` +
+            `• "o que é fotossíntese?"\n\n`) +
         `*Atalhos:*\n` +
-        `${ctx.prefix}f · figurinha\n` +
-        `${ctx.prefix}fs · figurinha com som\n` +
-        `${ctx.prefix}fst texto · voz humanizada\n` +
-        `${ctx.prefix}a · animar vídeo\n` +
-        `${ctx.prefix}b link · baixar vídeo\n` +
-        `${ctx.prefix}p termo · pesquisa IA\n` +
-        `${ctx.prefix}ia pergunta · conversar com a IA`,
+        shortcuts,
     };
   }
-
   const knowledge = localKnowledgeAnswer(text, ctx);
   if (knowledge) {
     return { mode: 'reply', command: null, args: '', intent: 'knowledge', confidence: 0.9, reply: knowledge };
   }
 
-  // Pergunta / IA livre (Gemini → Groq → OpenAI → Pollinations), com limite diário por usuário
-  let limitNotice = '';
-  const peek = quota?.peek ? quota.peek() : null;
-  if (peek && !peek.unlimited && peek.remaining <= 0) {
-    limitNotice = `⚠️ *Limite diário de IA atingido* (${peek.limit}/${peek.limit}). Vou responder com a pesquisa básica; a IA completa volta amanhã.\n\n`;
-  } else {
-    const smart = await askSmartAI(text, { settings, history });
-    if (smart?.text) {
-      const after = quota?.consume ? quota.consume() : null;
+  // Pergunta livre: APIs gratuitas (Groq/Gemini) com a memória curta da conversa e,
+  // quando o assunto pede informação recente, com resultados de pesquisa como contexto.
+  if (allowLlm && hasLlmProvider(settings)) {
+    const extraContext = typeof groupContext === 'string' && groupContext.trim() ? groupContext.trim() : '';
+    let webContext = '';
+    if (searchImpl && settings.aiAutoSearch !== false && NEEDS_FRESH_INFO.test(normalizeText(text))) {
+      try {
+        const results = await searchImpl(buildResearchQuery(text, history), { raw: true, settings });
+        if (Array.isArray(results)) {
+          webContext = results.slice(0, 4)
+            .map((item, index) => `${index + 1}. ${item.title}${item.description ? ' — ' + String(item.description).slice(0, 220) : ''} (${item.url})`)
+            .join('\n');
+        }
+      } catch {}
+    }
+    const llm = await askLlm({
+      prompt: webContext
+        ? `${text}\n\nResultados de pesquisa na web de agora (baseie-se neles e cite a fonte quando ajudar):\n${webContext}`
+        : text,
+      system: chatSystemPrompt(ctx, extraContext),
+      history: memory,
+      settings,
+    });
+    if (llm?.text) {
       return {
-        mode: 'reply', command: null, args: '', intent: 'llm', provider: smart.provider, confidence: 0.95,
-        reply: smart.text + quotaFooter(after, ctx.prefix),
+        mode: 'reply', command: null, args: '', intent: 'llm', confidence: 0.95,
+        reply: llm.text.slice(0, 1800), usedLlm: true, provider: llm.provider,
       };
     }
   }
@@ -531,7 +583,7 @@ export async function runAiAssistant({
       const results = await searchImpl(query, { raw: true, settings });
       const summary = summarizeForWhatsApp(results, query);
       if (summary) {
-        return { mode: 'reply', command: null, args: query, intent: 'ai_search', confidence: 0.78, reply: limitNotice + summary };
+        return { mode: 'reply', command: null, args: query, intent: 'ai_search', confidence: 0.78, reply: summary };
       }
     } catch {}
   }
@@ -547,7 +599,7 @@ export async function runAiAssistant({
       `Tente:\n` +
       `• ${ctx.prefix}ia sua pergunta\n` +
       `• ${ctx.prefix}p assunto para pesquisar\n` +
-      `• "faz figurinha dessa foto" (enviando a imagem)\n` +
+      (settings.strictCommands !== false ? `• ${ctx.prefix}f na legenda de uma foto\n` : `• "faz figurinha dessa foto" (enviando a imagem)\n`) +
       `• ${ctx.prefix}ajuda`,
   };
 }

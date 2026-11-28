@@ -1,21 +1,41 @@
 {
-  "name": "bmax-2-0-whatsapp-pc",
-  "version": "2.2.2",
+  "name": "nextjs-postgresql-template",
   "private": true,
-  "type": "module",
-  "author": "Andrey",
-  "engines": {
-    "node": ">=20"
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "baileys": "7.0.0-rc14",
-    "protobufjs": "^7.5.6",
+    "@playwright/test": "^1.65.1",
+    "@types/qrcode": "^1.5.6",
+    "baileys": "^7.0.0-rc14",
+    "dotenv": "17.3.1",
+    "drizzle-orm": "0.45.2",
+    "fflate": "^0.8.3",
+    "lucide-react": "^1.82.0",
+    "next": "16.4.2",
+    "node-webpmux": "^3.2.1",
+    "pg": "8.20.0",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0",
-    "sharp": "^0.34.5"
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "sharp": "^0.35.5"
   },
-  "scripts": {
-    "start": "node --env-file-if-exists=.env main.mjs",
-    "console": "node main.mjs --console"
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.1.17",
+    "@types/node": "22.19.15",
+    "@types/pg": "8.18.0",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "drizzle-kit": "0.31.10",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.4.2",
+    "postcss": "8.5.23",
+    "tailwindcss": "4.1.17",
+    "typescript": "5.9.3"
   }
 }

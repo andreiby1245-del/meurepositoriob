@@ -117,8 +117,10 @@ test('gera QR Code nítido, conecta via WhatsApp Web e responde a comandos e fig
         },
       ],
     });
-    await new Promise(r => setTimeout(r, 250));
-    expect(sentMessages).toHaveLength(2);
+    await new Promise(r => setTimeout(r, 400));
+    // Figurinha + aviso do primeiro ponto do dia (ranking interno da versão 2.2)
+    expect(sentMessages).toHaveLength(3);
+    expect(String(sentMessages[2].content.text)).toContain('+5 pts');
     const stickerBuf = sentMessages[1].content.sticker as Buffer;
     expect(Buffer.isBuffer(stickerBuf)).toBe(true);
     const mux = new WebP.Image();
@@ -298,6 +300,9 @@ test('!fs aceita vídeo curto encaminhado (até 10s) e !fst gera figurinha com s
   const workspace = initialWorkspace();
   workspace.settings.name = 'Bmax 2.0';
   workspace.settings.author = 'CriadorPC';
+  // Foco no formato da figurinha com som: sem espera entre comandos e sem aviso de pontos.
+  workspace.settings.intervals = { sticker: 0, soundSticker: 0, download: 0, search: 0, ai: 0, game: 0, burstPerMinute: 60, replyDelayMin: 0, replyDelayMax: 0, mediaWindow: 300 };
+  workspace.settings.pointsNotify = 'never';
 
   const controller = createWhatsAppController({
     authDir,

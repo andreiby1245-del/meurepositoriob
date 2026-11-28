@@ -260,7 +260,7 @@ export function AiPage({
             <div className="ai-switch-row">
               <div>
                 <strong>Entender linguagem natural</strong>
-                <small>Sem prefixo: "baixa esse reel", "faz figurinha".</small>
+                <small>{w.settings.strictCommands !== false ? 'Sem efeito enquanto “Só comandos” estiver ligado (em Atualizações & Ranking).' : 'Sem prefixo: "baixa esse reel", "faz figurinha".'}</small>
               </div>
               <Toggle
                 checked={draft.aiNaturalLanguage}

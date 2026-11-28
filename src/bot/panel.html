@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Bmax 2.0 · Painel de Controle Local</title>
 <link rel="stylesheet" href="/panel-extra.css"/>
+<link rel="stylesheet" href="/panel-plus.css"/>
 <style>
   :root{
     color-scheme:dark;
@@ -164,6 +165,10 @@
       <button class="nav-btn" data-page="bot" onclick="go('bot')">Meu bot</button>
       <button class="nav-btn" data-page="commands" onclick="go('commands')">Comandos <span class="nav-pill" id="cmdCountPill">00</span></button>
       <button class="nav-btn" data-page="modules" onclick="go('modules')">Módulos</button>
+      <div class="nav-cap">RANKING E ATUALIZAÇÕES</div>
+      <button class="nav-btn" data-page="rank" onclick="go('rank')">🏆 Ranking &amp; Jogos</button>
+      <button class="nav-btn" data-page="limits" onclick="go('limits')">⏱️ Intervalos &amp; IA grátis</button>
+      <button class="nav-btn" data-page="updates" onclick="go('updates')">⬇️ Atualizações <span class="nav-pill" id="updatePill">OK</span></button>
       <div class="nav-cap">DESENVOLVIMENTO</div>
       <button class="nav-btn" data-page="terminal" onclick="go('terminal')">Terminal</button>
       <button class="nav-btn" data-page="extensions" onclick="go('extensions')">Extensões &amp; PC</button>
@@ -171,7 +176,7 @@
     <div class="side-foot">
       <div class="host-box">
         <small><i class="dot" style="color:var(--accent)"></i> RODANDO NO PC</small>
-        <strong>127.0.0.1</strong>
+        <strong>127.0.0.1 <span id="sideVersion" class="mono" style="font-size:10px;color:#a9d889;font-weight:400"></span></strong>
         <span id="sideAuthor">Autoria: Andrey</span><br/>
         <span id="liveSyncBadge" style="font-size:9px;color:#a9d889">○ Conectando sincronização...</span>
       </div>
@@ -210,6 +215,9 @@
       <section id="view-modules" style="display:none"></section>
       <section id="view-terminal" style="display:none"></section>
       <section id="view-extensions" style="display:none"></section>
+      <section id="view-rank" style="display:none"></section>
+      <section id="view-limits" style="display:none"></section>
+      <section id="view-updates" style="display:none"></section>
     </div>
   </div>
 </div>
@@ -264,6 +272,9 @@ const PAGE_META = {
   modules: ['Módulos', 'RECURSOS DO BMAX 2.0', 'Ative ou pause figurinhas, downloads de MP4, pesquisa e utilidades.'],
   terminal: ['Terminal', 'CONSOLE LOCAL', 'Teste respostas e acompanhe os eventos em tempo real.'],
   extensions: ['Extensões & PC', 'PROGRAMAS DO COMPUTADOR', 'Veja o que instalar no PC para todos os recursos funcionarem 100%.'],
+  rank: ['Ranking & Jogos', 'PONTOS · JOGOS · NÍVEIS', 'Veja quem mais cria figurinhas, baixa vídeos e vence os jogos — e ajuste quanto vale cada ação.'],
+  limits: ['Intervalos & IA grátis', 'TEMPOS · LIMITES · CHAVES', 'Defina o tempo entre comandos, o limite diário de IA por pessoa e conecte uma IA gratuita.'],
+  updates: ['Atualizações', 'IMPORTAR SEM FECHAR O BOT', 'Quando houver versão nova na origem, importe por aqui: o bot troca os arquivos e religa sozinho.'],
 };
 
 let currentPage = 'overview';
@@ -295,6 +306,7 @@ async function api(url, opts){
 let liveRevision = -1;
 let liveConnected = false;
 function applyLiveState(data){
+  if (typeof plusLive === 'function') plusLive(data);
   if (!data?.config || !data?.wa) return;
   if (typeof data.revision === 'number' && data.revision < liveRevision) return;
   const cfgChanged = JSON.stringify(appConfig) !== JSON.stringify(data.config);
@@ -384,6 +396,7 @@ function go(page){
     : '';
   renderCurrent();
   if (page === 'channels' && typeof loadLocalGroups === 'function') void loadLocalGroups();
+  if (typeof plusOnPage === 'function') plusOnPage(page);
 }
 
 function renderLogsHtml(rows){
@@ -404,6 +417,9 @@ function renderCurrent(){
   else if (currentPage === 'modules') renderModules();
   else if (currentPage === 'terminal') renderTerminal();
   else if (currentPage === 'extensions') renderExtensions();
+  else if (currentPage === 'rank') renderRank();
+  else if (currentPage === 'limits') renderLimits();
+  else if (currentPage === 'updates') renderUpdates();
 }
 
 function renderOverview(){
@@ -780,6 +796,6 @@ async function toggleMod(id){
 setTimeout(() => { void syncAll(); startLiveSync(); }, 0);
 </script>
 <script src="/panel-extra.js"></script>
-<script src="/panel-update.js"></script>
+<script src="/panel-plus.js"></script>
 </body>
 </html>

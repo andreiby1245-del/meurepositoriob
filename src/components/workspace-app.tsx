@@ -24,6 +24,7 @@ import {
   Terminal,
   Trash2,
   TriangleAlert,
+  Trophy,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ import { CommandsPage, CommandEditor } from './commands';
 import { ModulesPage } from './modules';
 import { ExtensionsPage, GuidePage } from './resources';
 import { ExportModal } from './export-modal';
+import { UpdatesPage } from './updates-page';
 
 const icons: Record<PageId, LucideIcon> = {
   overview: LayoutDashboard,
@@ -53,11 +55,13 @@ const icons: Record<PageId, LucideIcon> = {
   terminal: Terminal,
   extensions: Puzzle,
   guide: BookOpen,
+  updates: Trophy,
 };
 
 const groups: { title: string; pages: PageId[] }[] = [
   { title: 'WORKSPACE', pages: ['overview', 'whatsapp', 'ai', 'channels', 'bot', 'commands', 'modules'] },
   { title: 'DESENVOLVIMENTO', pages: ['terminal', 'extensions', 'guide'] },
+  { title: 'NOVIDADES 2.2', pages: ['updates'] },
 ];
 
 const refUrl = 'https://github.com/NuevaGeneracionALB/aleatory-md';
@@ -425,6 +429,8 @@ export function WorkspaceApp({ initial, nodeVersion }: { initial: Workspace; nod
                   ? 'INTELIGÊNCIA ARTIFICIAL'
                   : page === 'channels'
                   ? 'ENCAMINHAMENTO AUTOMÁTICO'
+                  : page === 'updates'
+                  ? 'ATUALIZAÇÕES · RANKING · JOGOS'
                   : page === 'guide' || page === 'extensions'
                   ? 'EXECUÇÃO NO PC'
                   : 'WORKSPACE'}
@@ -520,6 +526,7 @@ export function WorkspaceApp({ initial, nodeVersion }: { initial: Workspace; nod
             )}
             {page === 'terminal' && <TerminalPanel w={w} mutate={mutate} busy={blocked} full />}
             {page === 'extensions' && <ExtensionsPage />}
+            {page === 'updates' && <UpdatesPage w={w} mutate={mutate} busy={blocked} />}
             {page === 'guide' && (
               <GuidePage w={w} mutate={mutate} busy={blocked} download={download} initial={guideInitial} />
             )}

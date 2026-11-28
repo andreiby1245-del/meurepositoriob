@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.env
+.env.local
+# sessão do WhatsApp e ranking do painel online: nunca envie ao GitHub
+.whatsapp-auth/
+.bmax-data/
+test-results/
+tsconfig.tsbuildinfo
+*.log

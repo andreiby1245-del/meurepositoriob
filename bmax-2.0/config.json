@@ -9,7 +9,49 @@
     "aiNaturalLanguage": true,
     "aiAutoSearch": true,
     "voicePreset": "natural",
-    "voiceHumanized": true
+    "voiceHumanized": true,
+    "smartVoice": true,
+    "smartVoicePreset": "fun",
+    "stickerTextOverlay": false,
+    "pointsNotify": "smart",
+    "intervals": {
+      "sticker": 4,
+      "soundSticker": 8,
+      "download": 20,
+      "search": 6,
+      "ai": 5,
+      "game": 3,
+      "burstPerMinute": 12,
+      "replyDelayMin": 350,
+      "replyDelayMax": 1100,
+      "mediaWindow": 300
+    },
+    "points": {
+      "sticker": 5,
+      "animated": 8,
+      "soundSticker": 10,
+      "download": 8,
+      "gameEasy": 10,
+      "gameMedium": 20,
+      "gameHard": 35,
+      "dailyMediaCap": 150
+    },
+    "limits": {
+      "aiDaily": 20,
+      "visionDaily": 15
+    },
+    "update": {
+      "source": "github",
+      "repo": "andreiby1245-del/meurepositoriob",
+      "branch": "main",
+      "path": "bmax-2.0",
+      "url": "",
+      "auto": false,
+      "checkMinutes": 15
+    },
+    "strictCommands": true,
+    "gameAnswersWithoutPrefix": false,
+    "aiGroupLearning": true
   },
   "commands": [
     {
@@ -81,16 +123,16 @@
       "name": "f",
       "module": "multimedia",
       "enabled": true,
-      "response": "Envie uma foto com a legenda {{prefixo}}f [texto] ou responda a uma foto existente na conversa.",
-      "description": "Cria figurinha WebP com autoria a partir de foto enviada ou respondida."
+      "response": "Envie uma foto com a legenda {{prefixo}}f ou responda a uma foto existente na conversa.",
+      "description": "Cria figurinha WebP limpa (sem texto) com autoria a partir de foto enviada ou respondida."
     },
     {
       "id": "fs",
       "name": "fs",
       "module": "multimedia",
       "enabled": true,
-      "response": "Encaminhe ou envie um vídeo curto de até 10s (ou foto) e mande {{prefixo}}fs na legenda, respondendo ou logo depois.",
-      "description": "Transforma vídeo curto (até 10s) ou foto encaminhada em figurinha com som nativo do WhatsApp."
+      "response": "Envie ou encaminhe um vídeo de qualquer duração (eu corto 10s sozinho) ou uma foto e mande {{prefixo}}fs. Para escolher o trecho: {{prefixo}}fs 0:20",
+      "description": "Vídeo de qualquer duração vira figurinha com som (corte automático de 10s); foto vira figurinha narrada pela IA."
     },
     {
       "id": "a",
@@ -129,8 +171,96 @@
       "name": "ia",
       "module": "ai",
       "enabled": true,
-      "response": "Use {{prefixo}}ia seguido da sua pergunta. Também funciona escrevendo naturalmente, sem comando.",
-      "description": "Conversa com a inteligência artificial do bot (perguntas livres)."
+      "response": "Use {{prefixo}}ia seguido da sua pergunta. Ex.: {{prefixo}}ia o que é energia solar?",
+      "description": "IA que aprende com o grupo: perguntas livres, lembre que … e esqueça."
+    },
+    {
+      "id": "rank",
+      "name": "rank",
+      "module": "games",
+      "enabled": true,
+      "description": "Mostra o ranking de pontos (figurinhas, vídeos e jogos).",
+      "response": "Envie {{prefixo}}rank no WhatsApp para ver o ranking. {{prefixo}}rank geral mostra todos os grupos."
+    },
+    {
+      "id": "pontos",
+      "name": "pontos",
+      "module": "games",
+      "enabled": true,
+      "description": "Mostra seus pontos, nível e limites de uso de hoje.",
+      "response": "Envie {{prefixo}}pontos no WhatsApp para ver sua pontuação, nível e uso diário da IA."
+    },
+    {
+      "id": "jogos",
+      "name": "jogos",
+      "module": "games",
+      "enabled": true,
+      "description": "Lista os jogos e as dificuldades disponíveis.",
+      "response": "Jogos de {{bot}}: {{prefixo}}quiz, {{prefixo}}forca, {{prefixo}}conta, {{prefixo}}numero e {{prefixo}}anagrama. Acrescente facil, medio ou dificil."
+    },
+    {
+      "id": "quiz",
+      "name": "quiz",
+      "module": "games",
+      "enabled": true,
+      "description": "Pergunta de múltipla escolha (facil, medio ou dificil).",
+      "response": "Use {{prefixo}}quiz facil, {{prefixo}}quiz medio ou {{prefixo}}quiz dificil no WhatsApp."
+    },
+    {
+      "id": "forca",
+      "name": "forca",
+      "module": "games",
+      "enabled": true,
+      "description": "Jogo da forca com dica (facil, medio ou dificil).",
+      "response": "Use {{prefixo}}forca facil, {{prefixo}}forca medio ou {{prefixo}}forca dificil no WhatsApp."
+    },
+    {
+      "id": "conta",
+      "name": "conta",
+      "module": "games",
+      "enabled": true,
+      "description": "Conta de cabeça contra o relógio (facil, medio ou dificil).",
+      "response": "Use {{prefixo}}conta facil, {{prefixo}}conta medio ou {{prefixo}}conta dificil no WhatsApp."
+    },
+    {
+      "id": "numero",
+      "name": "numero",
+      "module": "games",
+      "enabled": true,
+      "description": "Adivinhe o número secreto com poucas tentativas.",
+      "response": "Use {{prefixo}}numero facil, {{prefixo}}numero medio ou {{prefixo}}numero dificil no WhatsApp."
+    },
+    {
+      "id": "anagrama",
+      "name": "anagrama",
+      "module": "games",
+      "enabled": true,
+      "description": "Descubra a palavra com as letras embaralhadas.",
+      "response": "Use {{prefixo}}anagrama facil, {{prefixo}}anagrama medio ou {{prefixo}}anagrama dificil no WhatsApp."
+    },
+    {
+      "id": "parar",
+      "name": "parar",
+      "module": "games",
+      "enabled": true,
+      "description": "Encerra o jogo em andamento na conversa.",
+      "response": "Envie {{prefixo}}parar no WhatsApp para encerrar o jogo em andamento."
+    },
+    {
+      "id": "r",
+      "name": "r",
+      "module": "games",
+      "enabled": true,
+      "description": "Responde ao jogo em andamento (letra, número ou palavra).",
+      "response": "Use {{prefixo}}r seguido da resposta do jogo. Ex.: {{prefixo}}r b"
+    },
+    {
+      "id": "fsa",
+      "name": "fsa",
+      "module": "multimedia",
+      "enabled": true,
+      "description": "Figurinha com áudio de meme aleatório (Myinstants) a partir de uma foto.",
+      "response": "Envie, encaminhe ou responda a uma foto com {{prefixo}}fsa: eu sorteio um áudio de meme e aviso qual saiu."
     }
   ],
   "modules": [
@@ -175,6 +305,12 @@
       "name": "Inteligência artificial",
       "enabled": true,
       "description": "!ia e linguagem natural — entende o que o usuário quer e responde."
+    },
+    {
+      "id": "games",
+      "name": "Jogos e ranking",
+      "enabled": true,
+      "description": "!jogos, !quiz, !forca, !conta, !numero, !anagrama e o !rank com pontos."
     }
   ],
   "channels": [
@@ -196,5 +332,21 @@
       "lastForwardAt": null,
       "forwardCount": 0
     }
-  ]
+  ],
+  "meta": {
+    "builtinsSeen": [
+      "module:games",
+      "command:rank",
+      "command:pontos",
+      "command:jogos",
+      "command:quiz",
+      "command:forca",
+      "command:conta",
+      "command:numero",
+      "command:anagrama",
+      "command:parar",
+      "command:r",
+      "command:fsa"
+    ]
+  }
 }

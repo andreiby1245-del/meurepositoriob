@@ -1,6 +1,8 @@
 import { getWorkspace } from '@/lib/workspace';
+import { BOT_SCRIPT_FILES, botPackageJson } from '@/lib/bot-files';
 import { zipSync, strToU8 } from 'fflate';
-import { buildPackageJson, publicOrigin, readBotScripts, BOT_RELEASE } from '@/lib/bot-files';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,9 +11,11 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const format = url.searchParams.get('format');
     const { settings, commands, modules, channels } = await getWorkspace();
-    const scripts = await readBotScripts();
-    const updateUrl = `${publicOrigin(request)}/api/update`;
-    const exportSettings = { ...settings, updateUrl, updateAutoCheck: true, aiDailyLimit: settings.aiDailyLimit ?? 25 };
+    const dir = path.join(process.cwd(), 'src', 'bot');
+    const scriptNames = [...BOT_SCRIPT_FILES];
+    const scripts = await Promise.all(scriptNames.map(name => readFile(path.join(dir, name), 'utf8')));
+
+    const pkg = botPackageJson(settings.author);
 
     const windowsBat = [
       '@echo off',
@@ -114,6 +118,31 @@ sh iniciar.sh
 \`\`\`
 Abra \`http://127.0.0.1:3001\` no navegador ou escaneie o QR Code impresso no terminal.
 
+## Novidades da versão 2.2
+
+- **Atualização pelo painel, sem fechar o bot:** aba Atualizações em http://127.0.0.1:3001. O bot baixa só o que mudou, guarda backup e religa o núcleo sozinho.
+- **Ranking e pontos:** ${settings.prefix}rank e ${settings.prefix}pontos. Criar figurinhas e baixar vídeos dá pontos.
+- **Jogos com 3 dificuldades:** ${settings.prefix}quiz, ${settings.prefix}forca, ${settings.prefix}conta, ${settings.prefix}numero e ${settings.prefix}anagrama (acrescente facil, medio ou dificil).
+- **Voz que enxerga a imagem:** em ${settings.prefix}fs com foto, a IA identifica o que aparece e narra uma fala divertida. As figurinhas saem sem texto escrito.
+- **IA gratuita:** cole uma chave Groq ou Google Gemini na aba Intervalos & IA grátis. Há limite diário por pessoa, com aviso no WhatsApp.
+- **Intervalos ajustáveis:** tempo entre comandos por pessoa, pausa de digitação e reconexão progressiva.
+
+### 2.2.1
+
+- **Corte automático no ${settings.prefix}fs:** vídeo de qualquer duração (até 64 MB) vira figurinha com som usando os primeiros 10s. Para escolher o trecho: ${settings.prefix}fs 0:20 (começa em 20s) ou ${settings.prefix}fs 5-12.
+- **Figurinhas animadas mais rápidas:** a conversão para WebP animado ficou dezenas de vezes mais rápida.
+
+### 2.3.0
+
+- **${settings.prefix}fsa:** foto + áudio de meme aleatório (busca "meme" do Myinstants, ~240 sons, lista reserva offline). O bot avisa qual som saiu; mande de novo para sortear outro.
+- **IA que aprende com o grupo:** ${settings.prefix}ia lembre que … guarda fatos; a IA resume os assuntos do grupo de tempos em tempos e usa tudo como contexto. ${settings.prefix}ia o que você sabe mostra, ${settings.prefix}ia esqueça apaga (só administradores). Fica em dados/memoria-ia.json.
+
+### 2.2.2
+
+- **Só comandos:** o bot só age em mensagens que começam com ${settings.prefix} e são um comando ativo. Conversa comum, linguagem natural e comandos desconhecidos são ignorados em silêncio. Nos jogos, responde-se com ${settings.prefix}r (ex.: ${settings.prefix}r b). Tudo ajustável em Intervalos & IA grátis.
+
+As pastas dados/ (ranking) e backups/ (cópias das atualizações) são criadas automaticamente. Não apague dados/ se quiser manter o ranking.
+
 ## 2. Inteligência Artificial integrada
 
 O bot **entende linguagem natural** — não precisa decorar comandos. Basta escrever normalmente:
@@ -140,14 +169,6 @@ ${(channels && channels.length)
 
 Quando alguém de um **grupo** cria uma figurinha com som (\`${settings.prefix}fs\` ou \`${settings.prefix}fst\`),
 o bot responde no grupo **e encaminha automaticamente** para cada canal ativo, com o crédito de quem criou.
-
-## Novidades ${BOT_RELEASE}
-
-- **Atualização ao vivo:** em \`http://127.0.0.1:3001\` → **🔄 Atualizações**, clique em *Importar agora*. O bot baixa só os arquivos alterados, faz backup e reinicia sozinho **sem fechar a janela** e sem pedir QR de novo. Fonte configurada: \`${updateUrl}\`.
-- **Figurinhas que falam:** \`${settings.prefix}fs\` ou \`${settings.prefix}fst\` com foto → a IA detecta o que há na imagem e cria uma fala divertida (sem texto escrito na figurinha).
-- **IA gratuita:** cole uma chave grátis do **Google Gemini** (aistudio.google.com/apikey) ou **Groq** (console.groq.com/keys) na aba Inteligência IA. Limite diário por usuário (padrão 25) com avisos automáticos; \`${settings.prefix}limite\` mostra o saldo.
-- **Jogos e rank:** \`${settings.prefix}jogo\`, \`${settings.prefix}quiz facil|medio|dificil\`, \`${settings.prefix}adivinha\`, \`${settings.prefix}embaralha\`, \`${settings.prefix}rank\`, \`${settings.prefix}pontos\`. Figurinhas e downloads também dão pontos.
-- **Intervalos inteligentes** entre comandos, ajustáveis em **🏆 Rank & Jogos**.
 
 ## 3. Comandos rápidos
 
@@ -187,13 +208,13 @@ Todas as figurinhas saem com o pacote **${settings.name}** e autoria **${setting
       'PORT=3001',
       '# Opcional: chave da Brave Search API (melhora a pesquisa !p):',
       'BRAVE_SEARCH_API_KEY=',
-      '# IA GRATUITA (recomendado): Google Gemini — https://aistudio.google.com/apikey',
-      'GEMINI_API_KEY=',
-      '# IA GRATUITA alternativa: Groq — https://console.groq.com/keys',
-      'GROQ_API_KEY=',
       '# Opcional: chave OpenAI para a IA responder de forma mais criativa (!ia):',
       'OPENAI_API_KEY=',
       'OPENAI_MODEL=gpt-4o-mini',
+      '# IA gratuita (recomendado): crie a chave em https://console.groq.com/keys ou https://aistudio.google.com/apikey',
+      '# Também dá para colar pelo painel local, em Intervalos & IA grátis.',
+      'GROQ_API_KEY=',
+      'GEMINI_API_KEY=',
       '# Opcional: caminho manual do ffmpeg caso não esteja no PATH:',
       'FFMPEG_PATH=',
       '',
@@ -203,11 +224,11 @@ Todas as figurinhas saem com o pacote **${settings.name}** e autoria **${setting
       'INICIAR-WINDOWS.bat': windowsBat,
       'MODO-CONSOLE.bat': consoleBat,
       'iniciar.sh': unixSh,
-      ...scripts,
-      'config.json': JSON.stringify({ settings: exportSettings, commands, modules, channels: channels ?? [] }, null, 2),
-      'package.json': buildPackageJson(settings.author),
+      ...Object.fromEntries(scriptNames.map((name, index) => [name, scripts[index]])),
+      'config.json': JSON.stringify({ settings, commands, modules, channels: channels ?? [] }, null, 2),
+      'package.json': JSON.stringify(pkg, null, 2),
       'README.md': readme,
-      '.gitignore': 'sessao-whatsapp/\nnode_modules/\n.env\n*.log\ndados/\n.backup/\n',
+      '.gitignore': 'sessao-whatsapp/\nnode_modules/\ndados/\nbackups/\n.env\n*.log\n',
       '.env.example': envExample,
     };
 

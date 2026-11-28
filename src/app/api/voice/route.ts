@@ -3,7 +3,7 @@ import { textToSpeechMp3 } from '@/bot/media.mjs';
 
 export const dynamic = 'force-dynamic';
 
-const ALLOWED = new Set(['natural', 'warm', 'bright', 'calm']);
+const ALLOWED = new Set(['natural', 'warm', 'bright', 'calm', 'fun']);
 
 export async function POST(request: Request) {
   const origin = request.headers.get('origin');

@@ -10,6 +10,7 @@ export function getWhatsAppController(): WhatsAppController {
   if (!globalForWa.__botforgeWaController) {
     globalForWa.__botforgeWaController = createWhatsAppController({
       authDir: path.join(process.cwd(), '.whatsapp-auth'),
+      dataDir: path.join(process.cwd(), '.bmax-data'),
       getConfig: () => getWorkspace(),
       onLog: entry => appendWorkspaceLog(entry).catch(() => {}),
       onChannelForward: ({ id, jid }) => markChannelForwarded(id, jid).catch(() => {}),

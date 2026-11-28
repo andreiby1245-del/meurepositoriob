@@ -14,6 +14,7 @@ function renderAi(){
     warm: 'Grave e acolhedora',
     bright: 'Clara e animada',
     calm: 'Calma e suave',
+    fun: 'Divertida',
   };
   document.getElementById('view-ai').innerHTML = `
     <div class="grid-2">
@@ -35,7 +36,7 @@ function renderAi(){
           <div class="panel-hd"><h2>⚙️ Ajustes da IA</h2><span class="tag">salva no PC</span></div>
           <form class="form-pad" onsubmit="saveAiConfig(event)">
             <label class="local-check"><input type="checkbox" id="aiEnabled" ${boolChecked(s.aiEnabled !== false)}/> IA ativa — entende pedidos e responde</label>
-            <label class="local-check"><input type="checkbox" id="aiNatural" ${boolChecked(s.aiNaturalLanguage !== false)}/> Linguagem natural sem prefixo</label>
+            <label class="local-check"><input type="checkbox" id="aiNatural" ${boolChecked(s.aiNaturalLanguage !== false)}/> Linguagem natural sem prefixo <small style="color:var(--muted)">(só vale com “Só comandos” desligado em Intervalos &amp; IA grátis)</small></label>
             <label class="local-check"><input type="checkbox" id="aiAutoSearch" ${boolChecked(s.aiAutoSearch !== false)}/> Pesquisar quando não souber responder</label>
             <label class="fld">Chave OpenAI (opcional, sem chave usa IA local + pesquisa)
               <input id="aiOpenaiKey" type="password" autocomplete="off" value="${safeAttr(s.openaiKey || '')}" placeholder="sk-... (opcional)"/>

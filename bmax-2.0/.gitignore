@@ -1,0 +1,6 @@
+sessao-whatsapp/
+node_modules/
+dados/
+backups/
+.env
+*.log

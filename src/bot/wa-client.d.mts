@@ -25,6 +25,9 @@ export type WhatsAppController = {
   disconnect: () => Promise<WhatsAppStateSnapshot>;
   resetSession: (phone?: string) => Promise<WhatsAppStateSnapshot>;
   getState: () => WhatsAppStateSnapshot;
+  getStore: () => unknown;
+  getMemes: () => unknown;
+  getAiMemory: () => unknown;
 };
 
 export function parseCommandText(prefix: string, rawText: string): { name: string; args: string; text: string } | null;
@@ -38,5 +41,11 @@ export function createWhatsAppController(options: {
   onChannelForward?: (result: { id: string; jid: string }) => Promise<void> | void;
   socketFactory?: (ctx: { auth: unknown; saveCreds: () => Promise<void> }) => Promise<unknown> | unknown;
   mediaDownloader?: (target: { kind: 'image' | 'video'; media: Record<string, unknown>; downloadable: unknown }, maxBytes: number) => Promise<Buffer>;
-  ttsGenerator?: (text: string) => Promise<Buffer>;
+  ttsGenerator?: (text: string, options?: { voicePreset?: string; humanize?: boolean }) => Promise<Buffer>;
+  /** Substitui a IA com visão (usado em testes). */
+  visionDescriber?: (input: { image: Buffer; settings: Record<string, unknown>; hint?: string }) => Promise<{ line: string; provider?: string } | null>;
+  /** Armazenamento do ranking já criado (o painel local injeta o dele). */
+  store?: unknown;
+  /** Pasta onde o ranking e os limites diários são gravados. Sem ela, ficam só em memória. */
+  dataDir?: string;
 }): WhatsAppController;
