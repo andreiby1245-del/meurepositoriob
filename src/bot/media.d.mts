@@ -28,3 +28,7 @@ export const VOICE_PRESETS: Array<{ id: string; label: string; description: stri
 export function extractVideoAudio(video: Buffer, options?: { maxSeconds?: number }): Promise<Buffer | null>;
 export function isPublicIPv4(address: string): boolean;
 export function downloadDirectMp4(url: string): Promise<{ buffer: Buffer; size: number; url: string }>;
+export function makeTalkingImageSticker(image: Buffer, meta?: StickerMeta): Promise<Buffer>;
+export function makeVoiceFaceSticker(mood?: string, meta?: StickerMeta): Promise<Buffer>;
+export function parseStartTime(raw: string): number | null;
+export function trimVideoForSticker(video: Buffer, options?: { maxSeconds?: number; start?: number; totalSeconds?: number }): Promise<{ buffer: Buffer; start: number; seconds: number; trimmed: boolean; total: number }>;

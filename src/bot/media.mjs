@@ -233,7 +233,7 @@ export async function makeAnimatedCardFromImage(source, text = '', meta = {}) {
       '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
       '-loop', '1', '-t', '0.4', '-i', inFile,
       '-vf', 'fps=5,scale=512:512,format=yuva420p',
-      '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '68', '-compression_level', '6',
+      '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '68', '-compression_level', '3',
       outFile,
     ], 12_000);
     const raw = await readFile(outFile);
@@ -255,7 +255,7 @@ export async function makeAnimatedTextSticker(text, meta = {}) {
       '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
       '-loop', '1', '-t', '0.4', '-i', inFile,
       '-vf', 'fps=5,scale=512:512,format=yuva420p',
-      '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '76', '-compression_level', '6',
+      '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '76', '-compression_level', '3',
       outFile,
     ], 12_000);
     const raw = await readFile(outFile);
@@ -718,7 +718,7 @@ export async function makeAnimatedSticker(video, meta = {}, options = {}) {
       const filter = `fps=${fps},scale=${size}:${size}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${size}:${size}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1,format=yuva420p`;
       await run(
         ffmpegPath(),
-        ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', '0', '-i', input, '-t', String(maxSeconds), '-an', '-vf', filter, '-loop', '0', '-c:v', 'libwebp_anim', '-quality', String(quality), '-compression_level', '6', output],
+        ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', '0', '-i', input, '-t', String(maxSeconds), '-an', '-vf', filter, '-loop', '0', '-c:v', 'libwebp_anim', '-quality', String(quality), '-compression_level', '3', output],
         24_000
       );
       const info = await stat(output);
@@ -828,4 +828,157 @@ export async function downloadDirectMp4(input) {
   if (!/\.mp4$/i.test(url.pathname)) throw new Error('Use um link direto cujo arquivo termine em .mp4. Páginas de plataformas não são links diretos.');
   const address = await publicLookup(url.hostname);
   return requestMp4(url, address, 0);
+}
+
+// ---------- Figurinhas falantes SEM texto escrito (a fala vai só no áudio) ----------
+async function framesToAnimatedWebp(frames, meta, { fps = 6, quality = 62 } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-talk-'));
+  const outFile = join(dir, 'talk.webp');
+  try {
+    for (let i = 0; i < frames.length; i += 1) {
+      await writeFile(join(dir, `q${String(i).padStart(2, '0')}.png`), frames[i], { mode: 0o600 });
+    }
+    for (const q of [quality, Math.max(30, quality - 18)]) {
+      await run(ffmpegPath(), [
+        '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+        '-framerate', String(fps), '-i', join(dir, 'q%02d.png'),
+        '-vf', 'scale=512:512,format=yuva420p',
+        '-loop', '0', '-c:v', 'libwebp_anim', '-quality', String(q), '-compression_level', '3',
+        outFile,
+      ], 15_000);
+      const raw = await readFile(outFile);
+      const out = await attachStickerMetadata(raw, { ...meta, width: 512, height: 512, emojis: ['😂'] });
+      if (out.length <= SOUND_STICKER_BYTES) return out;
+    }
+    throw new Error('A figurinha animada ficou grande demais. Tente uma imagem mais simples.');
+  } finally {
+    await safeCleanup(dir);
+  }
+}
+
+/** Foto "falando": leve balanço/zoom no ritmo da voz, sem nenhum texto por cima. */
+export async function makeTalkingImageSticker(source, meta = {}) {
+  if (!Buffer.isBuffer(source) || source.length < 16 || source.length > 8 * 1024 * 1024) {
+    throw new Error('Envie ou responda a uma imagem JPEG, PNG ou WebP com até 5 MB.');
+  }
+  const base = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'warning', animated: false })
+    .rotate()
+    .resize({ width: 470, height: 470, fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer();
+  const poses = [
+    { scale: 1, angle: 0, dy: 0 },
+    { scale: 1.06, angle: -3, dy: -8 },
+    { scale: 1.02, angle: 2, dy: -3 },
+    { scale: 1.07, angle: 3, dy: -9 },
+    { scale: 1, angle: -1, dy: 0 },
+    { scale: 1.05, angle: -2, dy: -6 },
+  ];
+  const frames = [];
+  for (const pose of poses) {
+    const size = Math.round(470 * pose.scale);
+    const layer = await sharp(base).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .rotate(pose.angle, { background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png().toBuffer();
+    const m = await sharp(layer).metadata();
+    const w = Math.min(512, m.width || size);
+    const h = Math.min(512, m.height || size);
+    const fitted = (m.width || 0) > 512 || (m.height || 0) > 512
+      ? await sharp(layer).resize(512, 512, { fit: 'inside' }).png().toBuffer() : layer;
+    const left = Math.max(0, Math.round((512 - w) / 2));
+    const top = Math.max(0, Math.min(512 - h, Math.round((512 - h) / 2 + pose.dy)));
+    frames.push(await sharp({ create: { width: 512, height: 512, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([{ input: fitted, left, top }]).png().toBuffer());
+  }
+  return framesToAnimatedWebp(frames, meta, { fps: 6 });
+}
+
+const FACE_COLORS = {
+  feliz: ['#ffd84d', '#f5a623'], engracado: ['#ffcf3f', '#ff8a3d'], surpreso: ['#9be7ff', '#4fb3e8'],
+  bravo: ['#ff7a6b', '#d93a2b'], fofo: ['#ffb3d9', '#f06fb0'], dramatico: ['#c9a7ff', '#8f5cf0'], preguicoso: ['#b8e3a1', '#6fb552'],
+};
+
+function faceSvg(mood, mouthOpen, blink) {
+  const [c1, c2] = FACE_COLORS[mood] || FACE_COLORS.feliz;
+  const eyeY = 210;
+  const eyes = blink
+    ? `<path d="M170 ${eyeY} q25 12 50 0" stroke="#2b1d0e" stroke-width="10" fill="none" stroke-linecap="round"/><path d="M292 ${eyeY} q25 12 50 0" stroke="#2b1d0e" stroke-width="10" fill="none" stroke-linecap="round"/>`
+    : mood === 'bravo'
+      ? `<path d="M160 175 l70 22" stroke="#2b1d0e" stroke-width="12" stroke-linecap="round"/><path d="M352 175 l-70 22" stroke="#2b1d0e" stroke-width="12" stroke-linecap="round"/><circle cx="195" cy="${eyeY + 12}" r="20" fill="#2b1d0e"/><circle cx="317" cy="${eyeY + 12}" r="20" fill="#2b1d0e"/>`
+      : `<ellipse cx="195" cy="${eyeY}" rx="24" ry="${mood === 'surpreso' ? 34 : 28}" fill="#fff"/><ellipse cx="317" cy="${eyeY}" rx="24" ry="${mood === 'surpreso' ? 34 : 28}" fill="#fff"/><circle cx="200" cy="${eyeY + 4}" r="13" fill="#2b1d0e"/><circle cx="322" cy="${eyeY + 4}" r="13" fill="#2b1d0e"/>`;
+  const mouth = mouthOpen === 2
+    ? '<ellipse cx="256" cy="345" rx="70" ry="52" fill="#5a1a14"/><ellipse cx="256" cy="372" rx="40" ry="18" fill="#ff6f8f"/>'
+    : mouthOpen === 1
+      ? '<ellipse cx="256" cy="340" rx="58" ry="28" fill="#5a1a14"/><ellipse cx="256" cy="355" rx="30" ry="9" fill="#ff6f8f"/>'
+      : mood === 'bravo'
+        ? '<path d="M200 350 q56 -30 112 0" stroke="#5a1a14" stroke-width="14" fill="none" stroke-linecap="round"/>'
+        : '<path d="M190 325 q66 55 132 0" stroke="#5a1a14" stroke-width="14" fill="none" stroke-linecap="round"/>';
+  const cheeks = mood === 'fofo' || mood === 'feliz' || mood === 'engracado'
+    ? '<ellipse cx="150" cy="290" rx="28" ry="16" fill="#ff7aa8" opacity=".55"/><ellipse cx="362" cy="290" rx="28" ry="16" fill="#ff7aa8" opacity=".55"/>' : '';
+  const waves = mouthOpen
+    ? `<path d="M440 220 q22 36 0 72" stroke="${c2}" stroke-width="10" fill="none" stroke-linecap="round" opacity=".9"/><path d="M468 200 q34 56 0 112" stroke="${c2}" stroke-width="8" fill="none" stroke-linecap="round" opacity="${mouthOpen === 2 ? '.8' : '.35'}"/>` : '';
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs><radialGradient id="g" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></radialGradient></defs>
+<circle cx="256" cy="262" r="196" fill="url(#g)" stroke="#2b1d0e" stroke-width="10"/>${cheeks}${eyes}${mouth}${waves}</svg>`);
+}
+
+/** Carinha animada falando (sem texto) para !fst sem foto. */
+export async function makeVoiceFaceSticker(mood = 'feliz', meta = {}) {
+  const sequence = [[0, false], [1, false], [2, false], [1, false], [2, false], [0, true], [1, false], [2, false]];
+  const frames = [];
+  for (const [mouth, blink] of sequence) {
+    frames.push(await sharp(faceSvg(mood, mouth, blink)).resize(512, 512).png().toBuffer());
+  }
+  return framesToAnimatedWebp(frames, meta, { fps: 7, quality: 70 });
+}
+
+// ---------- Corte automático de vídeo para figurinha com som (!fs) ----------
+/** Converte "15", "1:05", "0:01:05" ou "15s" em segundos. Retorna null se inválido. */
+export function parseStartTime(raw) {
+  const t = String(raw || '').trim().toLowerCase().replace(/s$/, '');
+  if (!t) return null;
+  if (/^\d{1,5}(?:[.,]\d+)?$/.test(t)) return Number(t.replace(',', '.'));
+  const m = t.match(/^(?:(\d{1,2}):)?(\d{1,3}):(\d{2})$/);
+  if (m) return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+  return null;
+}
+
+/**
+ * Corta o vídeo automaticamente para o tamanho de figurinha com som.
+ * Mantém áudio, reduz resolução e devolve um MP4 leve pronto para !fs.
+ * @returns {{ buffer: Buffer, start: number, seconds: number, trimmed: boolean, total: number }}
+ */
+export async function trimVideoForSticker(video, options = {}) {
+  const maxSeconds = Math.max(1, Math.min(9.9, Number(options.maxSeconds || 9.9)));
+  const total = Number(options.totalSeconds || 0);
+  let start = Math.max(0, Number(options.start || 0));
+  if (total > 0 && start >= total) {
+    throw new Error(`O vídeo tem só ${Math.floor(total)}s — escolha um início menor (ex.: !fs ${Math.max(0, Math.floor(total - maxSeconds))}).`);
+  }
+  if (total > 0 && start + maxSeconds > total) start = Math.max(0, total - maxSeconds);
+  if (!Buffer.isBuffer(video) || video.length < 16) throw new Error('Vídeo inválido para figurinha.');
+  const needsCut = start > 0 || total === 0 || total > maxSeconds + 0.2 || video.length > MAX_PUBLIC_VIDEO;
+  if (!needsCut && video.toString('ascii', 4, 8) === 'ftyp') {
+    return { buffer: video, start: 0, seconds: total || maxSeconds, trimmed: false, total };
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-corte-'));
+  const input = join(dir, 'entrada.bin');
+  const output = join(dir, 'corte.mp4');
+  try {
+    await writeFile(input, video, { mode: 0o600 });
+    const base = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', start.toFixed(2), '-i', input, '-t', maxSeconds.toFixed(2)];
+    const videoArgs = ['-map', '0:v:0', '-vf', "scale='min(512,iw)':-2,fps=15", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', '-pix_fmt', 'yuv420p'];
+    try {
+      await run(ffmpegPath(), [...base, ...videoArgs, '-map', '0:a:0?', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', output], 45_000);
+    } catch {
+      // alguns arquivos têm faixa de áudio quebrada: tenta só o vídeo
+      await run(ffmpegPath(), [...base, ...videoArgs, '-an', '-movflags', '+faststart', output], 45_000);
+    }
+    const buffer = await readFile(output);
+    if (buffer.length < 64) throw new Error('Não consegui cortar esse vídeo. Tente outro arquivo.');
+    const seconds = total > 0 ? Math.min(maxSeconds, total - start) : maxSeconds;
+    return { buffer, start, seconds: Math.round(seconds * 10) / 10, trimmed: true, total };
+  } finally {
+    await safeCleanup(dir);
+  }
 }

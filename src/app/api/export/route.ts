@@ -1,7 +1,6 @@
 import { getWorkspace } from '@/lib/workspace';
 import { zipSync, strToU8 } from 'fflate';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
+import { buildPackageJson, publicOrigin, readBotScripts, BOT_RELEASE } from '@/lib/bot-files';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,29 +9,9 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const format = url.searchParams.get('format');
     const { settings, commands, modules, channels } = await getWorkspace();
-    const dir = path.join(process.cwd(), 'src', 'bot');
-    const scriptNames = ['main.mjs', 'wa-client.mjs', 'sound-sticker.mjs', 'ai.mjs', 'channel.mjs', 'engine.mjs', 'media.mjs', 'search.mjs', 'download.mjs', 'panel.html', 'panel-extra.js', 'panel-extra.css'];
-    const scripts = await Promise.all(scriptNames.map(name => readFile(path.join(dir, name), 'utf8')));
-
-    const pkg = {
-      name: 'bmax-2-0-whatsapp-pc',
-      version: '2.1.0',
-      private: true,
-      type: 'module',
-      author: settings.author,
-      engines: { node: '>=20' },
-      dependencies: {
-        baileys: '7.0.0-rc14',
-        protobufjs: '^7.5.6',
-        qrcode: '^1.5.4',
-        'qrcode-terminal': '^0.12.0',
-        sharp: '^0.34.5',
-      },
-      scripts: {
-        start: 'node --env-file-if-exists=.env main.mjs',
-        console: 'node main.mjs --console',
-      },
-    };
+    const scripts = await readBotScripts();
+    const updateUrl = `${publicOrigin(request)}/api/update`;
+    const exportSettings = { ...settings, updateUrl, updateAutoCheck: true, aiDailyLimit: settings.aiDailyLimit ?? 25 };
 
     const windowsBat = [
       '@echo off',
@@ -162,6 +141,14 @@ ${(channels && channels.length)
 Quando alguém de um **grupo** cria uma figurinha com som (\`${settings.prefix}fs\` ou \`${settings.prefix}fst\`),
 o bot responde no grupo **e encaminha automaticamente** para cada canal ativo, com o crédito de quem criou.
 
+## Novidades ${BOT_RELEASE}
+
+- **Atualização ao vivo:** em \`http://127.0.0.1:3001\` → **🔄 Atualizações**, clique em *Importar agora*. O bot baixa só os arquivos alterados, faz backup e reinicia sozinho **sem fechar a janela** e sem pedir QR de novo. Fonte configurada: \`${updateUrl}\`.
+- **Figurinhas que falam:** \`${settings.prefix}fs\` ou \`${settings.prefix}fst\` com foto → a IA detecta o que há na imagem e cria uma fala divertida (sem texto escrito na figurinha).
+- **IA gratuita:** cole uma chave grátis do **Google Gemini** (aistudio.google.com/apikey) ou **Groq** (console.groq.com/keys) na aba Inteligência IA. Limite diário por usuário (padrão 25) com avisos automáticos; \`${settings.prefix}limite\` mostra o saldo.
+- **Jogos e rank:** \`${settings.prefix}jogo\`, \`${settings.prefix}quiz facil|medio|dificil\`, \`${settings.prefix}adivinha\`, \`${settings.prefix}embaralha\`, \`${settings.prefix}rank\`, \`${settings.prefix}pontos\`. Figurinhas e downloads também dão pontos.
+- **Intervalos inteligentes** entre comandos, ajustáveis em **🏆 Rank & Jogos**.
+
 ## 3. Comandos rápidos
 
 - \`${settings.prefix}menu\` e \`${settings.prefix}ajuda\` — lista todos os comandos ativos.
@@ -200,6 +187,10 @@ Todas as figurinhas saem com o pacote **${settings.name}** e autoria **${setting
       'PORT=3001',
       '# Opcional: chave da Brave Search API (melhora a pesquisa !p):',
       'BRAVE_SEARCH_API_KEY=',
+      '# IA GRATUITA (recomendado): Google Gemini — https://aistudio.google.com/apikey',
+      'GEMINI_API_KEY=',
+      '# IA GRATUITA alternativa: Groq — https://console.groq.com/keys',
+      'GROQ_API_KEY=',
       '# Opcional: chave OpenAI para a IA responder de forma mais criativa (!ia):',
       'OPENAI_API_KEY=',
       'OPENAI_MODEL=gpt-4o-mini',
@@ -212,22 +203,11 @@ Todas as figurinhas saem com o pacote **${settings.name}** e autoria **${setting
       'INICIAR-WINDOWS.bat': windowsBat,
       'MODO-CONSOLE.bat': consoleBat,
       'iniciar.sh': unixSh,
-      'main.mjs': scripts[0],
-      'wa-client.mjs': scripts[1],
-      'sound-sticker.mjs': scripts[2],
-      'ai.mjs': scripts[3],
-      'channel.mjs': scripts[4],
-      'engine.mjs': scripts[5],
-      'media.mjs': scripts[6],
-      'search.mjs': scripts[7],
-      'download.mjs': scripts[8],
-      'panel.html': scripts[9],
-      'panel-extra.js': scripts[10],
-      'panel-extra.css': scripts[11],
-      'config.json': JSON.stringify({ settings, commands, modules, channels: channels ?? [] }, null, 2),
-      'package.json': JSON.stringify(pkg, null, 2),
+      ...scripts,
+      'config.json': JSON.stringify({ settings: exportSettings, commands, modules, channels: channels ?? [] }, null, 2),
+      'package.json': buildPackageJson(settings.author),
       'README.md': readme,
-      '.gitignore': 'sessao-whatsapp/\nnode_modules/\n.env\n*.log\n',
+      '.gitignore': 'sessao-whatsapp/\nnode_modules/\n.env\n*.log\ndados/\n.backup/\n',
       '.env.example': envExample,
     };
 

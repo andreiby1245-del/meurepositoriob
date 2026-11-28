@@ -1,5 +1,5 @@
 'use client';
-import { ArrowRight, Brain, CodeXml, Cpu, Film, Image, Info, MessageSquareText, Search, Wrench, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Brain, CodeXml, Cpu, Film, Gamepad2, Image, Info, MessageSquareText, Search, Wrench, type LucideIcon } from 'lucide-react';
 import type { ModuleId, Mutate, Workspace } from '@/lib/model';
 import { IconTile, Toggle } from './ui';
 
@@ -11,6 +11,7 @@ const art: Record<ModuleId, { icon: LucideIcon; tone: string }> = {
   download: { icon: Film, tone: 'blue' },
   search: { icon: Search, tone: 'lime' },
   ai: { icon: Brain, tone: 'lime' },
+  games: { icon: Gamepad2, tone: 'purple' },
 };
 
 export function ModulesPage({ w, mutate, busy, commands }: { w: Workspace; mutate: Mutate; busy: boolean; commands: (id: ModuleId) => void }) {

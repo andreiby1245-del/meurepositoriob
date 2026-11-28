@@ -31,6 +31,14 @@ Extraia o ZIP, abra o terminal na pasta `bmax-2.0` e execute `bash iniciar.sh`. 
 
 Você pode configurar nome, autoria, comandos, módulos, voz e encaminhamento para canais pelo painel HTML no PC. Alterações locais são lidas pelo bot sem reinstalar pacotes.
 
+## Novidades 2.2 — atualização ao vivo, IA grátis, jogos e rank
+
+- **Atualização ao vivo:** no painel `http://127.0.0.1:3001` → **🔄 Atualizações**. Cole como fonte o link `https://SEU-PAINEL/api/update` (aparece no botão *Exportar* do Painel Studio) ou o seu GitHub (`https://github.com/andreiby1245-del/meurepositoriob`, pasta `src/bot`). O bot verifica a cada 3 minutos, baixa só os arquivos alterados (conferidos por hash), faz backup em `.backup/ultimo` e reinicia **sem fechar a janela** e sem pedir QR. Se a nova versão falhar, a anterior volta sozinha. `config.json`, `sessao-whatsapp/` e `dados/` nunca são substituídos.
+- **Figurinhas que falam:** `!fs`/`!fst` com foto → a IA identifica o que há na imagem e inventa uma fala divertida (a voz muda conforme o humor). Nenhum texto é escrito na figurinha; `!fst texto` sem foto gera uma carinha animada falando.
+- **IA gratuita:** Gemini (aistudio.google.com/apikey) → Groq (console.groq.com/keys) → OpenAI → Pollinations (sem chave) → motor local. Limite diário por usuário (padrão 25, 0 = ilimitado) com contador, alerta quando restam 3 e aviso ao atingir; `!limite` mostra o saldo.
+- **Jogos e rank:** `!jogo`, `!quiz`, `!adivinha`, `!embaralha` (facil/medio/dificil), `!desistir`, `!rank` (grupo), `!rank geral`, `!pontos`. Figurinha +5, som/voz +8, animada +7, download +6, jogos +10/+20/+40 (+25% por rapidez).
+- **Intervalos inteligentes:** tempo mínimo por comando e por pessoa (ajustável em **🏆 Rank & Jogos**), aviso de espera enviado uma única vez e trava de um pedido de mídia por vez.
+
 ## Programas necessários
 
 - **Node.js + npm:** obrigatório para executar o bot.

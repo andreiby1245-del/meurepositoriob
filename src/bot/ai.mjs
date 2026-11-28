@@ -1,3 +1,4 @@
+import { askSmartAI } from './llm.mjs';
 /**
  * Bmax 2.0 — Inteligência Artificial local
  * Entende linguagem natural, roteia comandos, responde perguntas e melhora a pesquisa.
@@ -424,12 +425,20 @@ export async function askOpenAI(prompt, options = {}) {
 /**
  * Pipeline principal da IA: entende → decide → responde.
  */
+function quotaFooter(q, prefix) {
+  if (!q || q.unlimited) return '';
+  if (q.remaining <= 0) return `\n\n⚠️ _Você usou todos os ${q.limit} pedidos de IA de hoje. Amanhã renova! (${prefix}limite)_`;
+  if (q.remaining <= 3) return `\n\n⚠️ _IA: restam só ${q.remaining} de ${q.limit} usos hoje._`;
+  return `\n\n_🧠 IA: ${q.used}/${q.limit} usos hoje_`;
+}
+
 export async function runAiAssistant({
   text,
   context = {},
   settings = {},
   searchImpl,
   history = [],
+  quota,
 }) {
   const ctx = {
     name: settings.name || 'Bmax 2.0',
@@ -499,10 +508,20 @@ export async function runAiAssistant({
     return { mode: 'reply', command: null, args: '', intent: 'knowledge', confidence: 0.9, reply: knowledge };
   }
 
-  // Pergunta / IA livre
-  const openai = await askOpenAI(text, { apiKey: settings.openaiKey });
-  if (openai) {
-    return { mode: 'reply', command: null, args: '', intent: 'openai', confidence: 0.95, reply: openai };
+  // Pergunta / IA livre (Gemini → Groq → OpenAI → Pollinations), com limite diário por usuário
+  let limitNotice = '';
+  const peek = quota?.peek ? quota.peek() : null;
+  if (peek && !peek.unlimited && peek.remaining <= 0) {
+    limitNotice = `⚠️ *Limite diário de IA atingido* (${peek.limit}/${peek.limit}). Vou responder com a pesquisa básica; a IA completa volta amanhã.\n\n`;
+  } else {
+    const smart = await askSmartAI(text, { settings, history });
+    if (smart?.text) {
+      const after = quota?.consume ? quota.consume() : null;
+      return {
+        mode: 'reply', command: null, args: '', intent: 'llm', provider: smart.provider, confidence: 0.95,
+        reply: smart.text + quotaFooter(after, ctx.prefix),
+      };
+    }
   }
 
   // Fallback inteligente: pesquisa IA com resumo
@@ -512,7 +531,7 @@ export async function runAiAssistant({
       const results = await searchImpl(query, { raw: true, settings });
       const summary = summarizeForWhatsApp(results, query);
       if (summary) {
-        return { mode: 'reply', command: null, args: query, intent: 'ai_search', confidence: 0.78, reply: summary };
+        return { mode: 'reply', command: null, args: query, intent: 'ai_search', confidence: 0.78, reply: limitNotice + summary };
       }
     } catch {}
   }

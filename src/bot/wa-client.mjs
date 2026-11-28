@@ -26,7 +26,14 @@ import {
   encodeOggOpusForSoundSticker,
   textToSpeechMp3,
   extractVideoAudio,
+  makeTalkingImageSticker,
+  makeVoiceFaceSticker,
+  trimVideoForSticker,
+  parseStartTime,
 } from './media.mjs';
+import { describeImageFun, voicePresetForMood, moodFromText } from './llm.mjs';
+import { createGameManager, gamesMenu, parseDifficulty } from './games.mjs';
+import { POINTS, POINT_REASONS, formatRanking } from './store.mjs';
 import { downloadVideo, isPlatformUrl, detectPlatform } from './download.mjs';
 import { installSoundStickerCodec, buildSoundStickerEnvelope } from './sound-sticker.mjs';
 import { runAiAssistant, detectIntent, summarizeForWhatsApp, buildResearchQuery, matchCustomCommand, stickerCaptionFromRequest } from './ai.mjs';
@@ -107,6 +114,40 @@ function formatPhoneFromJid(jid) {
   return '+' + digits;
 }
 
+const BUILTIN_COMMAND_NAMES = [
+  'f', 'figurinha', 'fs', 'figsom', 'fst', 'fstext', 'figsomtext', 'a', 'animar', 'b', 'baixar', 'p', 'pesquisar',
+  'ia', 'ai', 'chat', 'rank', 'pontos', 'jogo', 'jogos', 'quiz', 'adivinha', 'embaralha', 'desistir', 'limite', 'r', 'resposta',
+];
+
+function isKnownCommand(config, name) {
+  return BUILTIN_COMMAND_NAMES.includes(name) || (config.commands || []).some(c => c.name === name);
+}
+
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j += 1) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+function suggestCommand(config, name) {
+  if (!/^[a-z0-9_-]{3,24}$/.test(name)) return null;
+  const names = [...new Set([...(config.commands || []).filter(c => c.enabled).map(c => c.name), 'rank', 'pontos', 'jogo', 'quiz', 'adivinha', 'embaralha'])];
+  let best = null;
+  for (const candidate of names) {
+    if (candidate.length < 3) continue;
+    const d = editDistance(name, candidate);
+    if (d <= (candidate.length >= 6 ? 2 : 1) && (!best || d < best.d)) best = { name: candidate, d };
+  }
+  return best?.name || null;
+}
+
 export function parseCommandText(prefix, rawText) {
   const value = String(rawText || '').trim();
   if (!prefix || !value.startsWith(prefix)) return null;
@@ -174,6 +215,7 @@ export function createWhatsAppController({
   socketFactory,
   mediaDownloader,
   ttsGenerator,
+  store = null,
 }) {
   let sock = null;
   let manualStop = false;
@@ -232,18 +274,97 @@ export function createWhatsAppController({
     }
   }
 
-  function checkRate(sender, kind) {
-    const windowMs = 60_000;
-    const cap = kind === 'search' ? 10 : 4;
+  // Intervalos inteligentes: cada comando tem um tempo mínimo entre usos (configurável no painel)
+  // + um teto por minuto. O aviso é enviado só uma vez por intervalo para não poluir o grupo.
+  const DEFAULT_COOLDOWNS = { f: 5, fs: 10, fst: 10, a: 10, b: 20, p: 5, ia: 4, game: 3 };
+  const PER_MINUTE = { media: 6, download: 3, search: 8, game: 12 };
+  const KIND_OF = { f: 'media', fs: 'media', fst: 'media', a: 'media', b: 'download', p: 'search', ia: 'search', game: 'game' };
+  const lastUse = new Map();
+  const warnedUntil = new Map();
+  const busyUsers = new Set();
+
+  function cooldownError(text, silent = false) {
+    const err = new Error(text);
+    err.silent = silent;
+    return err;
+  }
+
+  function checkRate(sender, feature, config, isOwner = false) {
+    if (isOwner) return;
     const now = Date.now();
-    const list = (rateBuckets.get(sender) || []).filter(t => now - t < windowMs);
-    if (list.length >= cap) {
-      throw new Error(kind === 'search'
-        ? 'Aguarde alguns segundos antes da próxima pesquisa.'
-        : 'Limite de mídia por minuto atingido. Aguarde um instante e tente novamente.');
+    const custom = config?.settings?.cooldowns || {};
+    const seconds = Number.isFinite(Number(custom[feature])) ? Number(custom[feature]) : (DEFAULT_COOLDOWNS[feature] ?? 4);
+    const key = `${sender}|${feature}`;
+    const kind = KIND_OF[feature] || 'media';
+    const prefix = config?.settings?.prefix || '!';
+    const last = lastUse.get(key) || 0;
+    const waitMs = seconds * 1000 - (now - last);
+    if (waitMs > 0) {
+      const warnKey = key;
+      if ((warnedUntil.get(warnKey) || 0) > now) throw cooldownError('', true);
+      warnedUntil.set(warnKey, last + seconds * 1000);
+      throw cooldownError(`⏳ Calma! Aguarde *${Math.ceil(waitMs / 1000)}s* para usar *${prefix}${feature === 'game' ? 'jogo' : feature}* de novo.`);
+    }
+    const list = (rateBuckets.get(`${sender}|${kind}`) || []).filter(t => now - t < 60_000);
+    if (list.length >= (PER_MINUTE[kind] || 6)) {
+      const waitSec = Math.ceil((60_000 - (now - list[0])) / 1000);
+      const warnKey = `${sender}|${kind}|min`;
+      if ((warnedUntil.get(warnKey) || 0) > now) throw cooldownError('', true);
+      warnedUntil.set(warnKey, list[0] + 60_000);
+      throw cooldownError(`🚦 Muitos pedidos seguidos! Respira um pouco e tente de novo em *${waitSec}s*.`);
     }
     list.push(now);
-    rateBuckets.set(sender, list);
+    rateBuckets.set(`${sender}|${kind}`, list);
+    lastUse.set(key, now);
+    if (lastUse.size > 3000) {
+      for (const [k, t] of lastUse) if (now - t > 600_000) lastUse.delete(k);
+      for (const [k, t] of warnedUntil) if (t < now) warnedUntil.delete(k);
+    }
+  }
+
+  const games = createGameManager({
+    send: (jid, text) => (sock ? sendSafe(sock, jid, { text }) : Promise.resolve()),
+    onWin: ({ jid, sender, name, points }) => store?.addPoints({ jid: sender, name, group: jid, points, kind: 'game' }),
+    log: (level, text) => emitLog(level, text),
+  });
+
+  function quotaFor(sender, config, isOwner) {
+    if (!store) return undefined;
+    const limit = Number.isFinite(Number(config.settings.aiDailyLimit)) ? Number(config.settings.aiDailyLimit) : 25;
+    const unlimited = !limit || (isOwner && config.settings.ownerUnlimited !== false);
+    if (unlimited) {
+      const u = { used: 0, limit: 0, remaining: Infinity, unlimited: true };
+      return { peek: () => u, consume: () => u };
+    }
+    return { peek: () => store.aiPeek(sender, limit), consume: () => store.aiConsume(sender, limit) };
+  }
+
+  async function award(activeSock, { kind, sender, name, jid, rawMsg }) {
+    if (!store || !POINTS[kind] || typeof POINTS[kind] !== 'number') return;
+    try {
+      const before = store.getUser(sender)?.points || 0;
+      const { total, added } = store.addPoints({ jid: sender, name, group: jid, points: POINTS[kind], kind });
+      emitLog('OK', `+${added} pts para ${name || 'usuário'} (${POINT_REASONS[kind]}) · total ${total}.`);
+      if (rawMsg?.key) await activeSock.sendMessage(jid, { react: { text: '⭐', key: rawMsg.key } }).catch(() => {});
+      if (Math.floor(total / 50) > Math.floor(before / 50)) {
+        await sendSafe(activeSock, jid, { text: `🎉 *${name || 'Você'}* chegou a *${total} pontos*! Veja o ranking com *!rank*.` }).catch(() => {});
+      }
+    } catch {}
+  }
+
+  async function funVoiceForImage(activeSock, { imgBuffer, config, sender, jid, rawMsg, isOwner, hint }) {
+    const quota = quotaFor(sender, config, isOwner);
+    const q = quota?.peek();
+    const allowAi = !q || q.unlimited || q.remaining > 0;
+    const guess = await describeImageFun(imgBuffer, { settings: config.settings, hint, allowAi });
+    if (guess.usedAi) quota?.consume();
+    else if (!allowAi && store?.aiShouldWarnLimit(sender)) {
+      await sendSafe(activeSock, jid, {
+        text: `⚠️ Você atingiu o limite diário de IA (${q.limit}). As figurinhas continuam saindo, mas com falas mais simples até amanhã!`,
+      }, rawMsg).catch(() => {});
+    }
+    emitLog('AI', `Imagem detectada: ${guess.subject} → "${guess.phrase.slice(0, 50)}" (${guess.provider}).`);
+    return guess;
   }
 
   async function downloadBoundedMedia(activeSock, target, maxBytes) {
@@ -251,7 +372,7 @@ export function createWhatsAppController({
     if (declared > maxBytes) {
       throw new Error(maxBytes <= 5 * 1024 * 1024
         ? 'A imagem ultrapassa 5 MB. Envie uma foto menor.'
-        : 'O vídeo ultrapassa 15 MB. Envie um MP4 mais curto.');
+        : `O vídeo ultrapassa ${Math.round(maxBytes / 1024 / 1024)} MB. Envie um vídeo menor.`);
     }
     if (mediaDownloader) {
       const buf = await mediaDownloader(target, maxBytes);
@@ -406,10 +527,26 @@ export function createWhatsAppController({
     const config = await Promise.resolve(getConfig());
     let parsed = parseCommandText(config.settings.prefix, extracted.text);
     let fromNatural = false;
+    const senderJid = rawMsg.key?.participant || jid;
+    const senderName = String(rawMsg.pushName || '').slice(0, 40) || null;
+    const isOwner = Boolean(rawMsg.key?.fromMe);
+
+    if (!parsed && games.isActive(jid)) {
+      const answer = games.handleAnswer({ jid, sender: senderJid, name: senderName, text: extracted.text });
+      if (answer) {
+        if (msgId) processedIds.set(msgId, Date.now());
+        await sendSafe(activeSock, jid, { text: answer }, rawMsg).catch(() => {});
+        state.messagesHandled += 1;
+        notifyState();
+        return;
+      }
+    }
 
     const aiOn = config.settings.aiEnabled !== false &&
       (!config.modules || config.modules.some(m => m.id !== 'ai' || m.enabled));
-    const naturalOn = aiOn && config.settings.aiNaturalLanguage !== false;
+    // Modo "somente comandos" (padrão): ignora conversa comum e responde só a !comandos.
+    const commandsOnly = config.settings.commandsOnly !== false;
+    const naturalOn = !commandsOnly && aiOn && config.settings.aiNaturalLanguage !== false;
 
     // IA entende linguagem natural quando não há prefixo, sem monopolizar conversas comuns de grupo.
     if (!parsed && naturalOn) {
@@ -438,10 +575,12 @@ export function createWhatsAppController({
         if (msgId) processedIds.set(msgId, Date.now());
         emitLog('CMD', extracted.text.slice(0, 60));
         try {
+          await activeSock.sendPresenceUpdate?.('composing', jid).catch?.(() => {});
           const ai = await runAiAssistant({
             text: extracted.text,
             context: { hasImage, hasVideo },
             settings: config.settings,
+            quota: quotaFor(senderJid, config, isOwner),
             history: topicByJid.get(jid) || [],
             searchImpl: async (query, options) => {
               if (options?.raw) return searchWebResults(query, { braveKey: config.settings.braveKey });
@@ -476,22 +615,76 @@ export function createWhatsAppController({
       }
     }
 
-    const senderKey = rawMsg.key?.participant || jid;
+    const senderKey = senderJid;
     emitLog('CMD', `${config.settings.prefix}${parsed.name}${parsed.args ? ' ' + parsed.args.slice(0, 40) : ''}`);
 
     const stickerMeta = { packName: config.settings.name, author: config.settings.author };
-    const stickerCaption = fromNatural ? stickerCaptionFromRequest(extracted.text) : parsed.args;
     const featureName = resolveFeatureName(parsed.name);
     const featureModule = FEATURE_MODULES[parsed.name] || FEATURE_MODULES[featureName];
 
+    let acquiredBusy = false;
     try {
+      store?.touch({ jid: senderKey, name: senderName, group: jid });
+      if ((parsed.name === 'r' || parsed.name === 'resposta') && games.isActive(jid)) {
+        const answer = games.handleAnswer({ jid, sender: senderKey, name: senderName, text: parsed.args });
+        if (answer) await sendSafe(activeSock, jid, { text: answer }, rawMsg);
+        return;
+      }
+      const GAME_CMDS = ['rank', 'pontos', 'jogo', 'jogos', 'quiz', 'adivinha', 'embaralha', 'desistir', 'limite'];
+      if (GAME_CMDS.includes(parsed.name)) {
+        const gamesModule = (config.modules || []).find(m => m.id === 'games');
+        const cmdEntry = (config.commands || []).find(c => c.name === (parsed.name === 'jogos' ? 'jogo' : parsed.name));
+        const allowed = parsed.name === 'limite' ? cmdEntry?.enabled !== false : (gamesModule?.enabled !== false && cmdEntry?.enabled !== false);
+        if (allowed) {
+          const prefix = config.settings.prefix;
+          const isGroup = /@g\.us$/i.test(jid);
+          let text = '';
+          if (parsed.name === 'rank') {
+            const geral = /^(geral|global|todos)$/i.test(parsed.args.trim());
+            text = store
+              ? formatRanking(store, { group: isGroup && !geral ? jid : undefined, requester: senderKey, name: senderName, prefix, botName: config.settings.name })
+              : 'Ranking indisponível neste modo.';
+          } else if (parsed.name === 'pontos') {
+            const u = store?.getUser(senderKey);
+            const pos = store?.position(senderKey);
+            text = u && u.points
+              ? `⭐ *${senderName || 'Você'}*: *${u.points} pts* · ${pos}º no rank geral\n🖼️ ${u.stickers} figurinhas · 📥 ${u.downloads} downloads · 🎮 ${u.gamesWon} vitórias`
+              : `Você ainda não tem pontos. Crie uma figurinha (${prefix}f) ou jogue (${prefix}jogo)!`;
+          } else if (parsed.name === 'limite') {
+            const q = quotaFor(senderKey, config, isOwner)?.peek();
+            text = !q || q.unlimited
+              ? '🧠 Seu uso de IA é *ilimitado*.'
+              : `🧠 *IA hoje:* ${q.used}/${q.limit} usos · restam *${q.remaining}*.\nO limite renova à meia-noite.`;
+          } else if (parsed.name === 'jogo' || parsed.name === 'jogos') {
+            text = gamesMenu(prefix);
+          } else if (parsed.name === 'desistir') {
+            text = games.stop(jid, prefix);
+          } else {
+            checkRate(senderKey, 'game', config, isOwner);
+            const diff = parseDifficulty(parsed.args.split(/\s+/)[0]) || 'facil';
+            text = games.start(jid, parsed.name, diff, { prefix });
+          }
+          await sendSafe(activeSock, jid, { text }, rawMsg);
+          state.messagesHandled += 1;
+          notifyState();
+          return;
+        }
+      }
       if (featureModule) {
         if (!isCommandActive(config, parsed.name, featureModule)) {
           const disabledText = reply(config, parsed.text);
           if (disabledText) await sendSafe(activeSock, jid, { text: disabledText }, rawMsg);
           return;
         }
-        checkRate(senderKey, featureName === 'p' || featureName === 'ia' ? 'search' : featureName === 'b' ? 'download' : 'media');
+        checkRate(senderKey, featureName, config, isOwner);
+        if (['f', 'fs', 'fst', 'a', 'b'].includes(featureName)) {
+          if (busyUsers.has(senderKey)) {
+            await sendSafe(activeSock, jid, { text: '⏳ Ainda estou terminando seu pedido anterior, já já sai!' }, rawMsg);
+            return;
+          }
+          busyUsers.add(senderKey);
+          acquiredBusy = true;
+        }
 
         if (featureName === 'ia') {
           const question = parsed.args || extracted.text;
@@ -501,8 +694,10 @@ export function createWhatsAppController({
             }, rawMsg);
             return;
           }
+          await activeSock.sendPresenceUpdate?.('composing', jid).catch?.(() => {});
           const ai = await runAiAssistant({
             text: question,
+            quota: quotaFor(senderKey, config, isOwner),
             context: {
               hasImage: extracted.mediaTarget?.kind === 'image',
               hasVideo: extracted.mediaTarget?.kind === 'video',
@@ -591,6 +786,7 @@ export function createWhatsAppController({
           state.messagesHandled += 1;
           emitLog('BOT', `Vídeo ${clip.platform} enviado (${Math.round(clip.size / 1024)} KB)`);
           notifyState();
+          await award(activeSock, { kind: 'b', sender: senderKey, name: senderName, jid, rawMsg });
           await publishToChannels(activeSock, {
             kind: 'video',
             config,
@@ -617,11 +813,12 @@ export function createWhatsAppController({
             return;
           }
           const imgBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
-          const sticker = await makeSticker(imgBuffer, stickerCaption, stickerMeta);
+          const sticker = await makeSticker(imgBuffer, '', stickerMeta);
           await sendSafe(activeSock, jid, { sticker, isAnimated: false }, rawMsg);
           state.messagesHandled += 1;
           emitLog('BOT', 'Figurinha com autoria enviada.');
           notifyState();
+          await award(activeSock, { kind: 'f', sender: senderKey, name: senderName, jid, rawMsg });
           await publishToChannels(activeSock, {
             kind: 'sticker',
             config,
@@ -634,14 +831,20 @@ export function createWhatsAppController({
 
         if (featureName === 'fs') {
           if (mediaTarget?.kind === 'video') {
+            // Corte automático: vídeos longos viram um trecho de até 9,9s.
+            // "!fs 15" ou "!fs 1:05" escolhe de onde começar o corte.
             const declaredSec = Number(mediaTarget.media?.seconds || 0);
-            if (declaredSec > 16) {
+            const requestedStart = parseStartTime(parsed.args.split(/\s+/)[0]) ?? 0;
+            const willTrim = declaredSec > 10 || requestedStart > 0;
+            if (willTrim) {
               await sendSafe(activeSock, jid, {
-                text: `Esse vídeo tem ${declaredSec}s. Para *${config.settings.prefix}fs*, encaminhe ou envie um vídeo curto de até *10 segundos*.`,
-              }, rawMsg);
-              return;
+                text: `✂️ Cortando ${declaredSec ? `o vídeo de ${declaredSec}s` : 'o vídeo'} para ~10s a partir de *${requestedStart}s*…`,
+              }, rawMsg).catch(() => {});
             }
-            const videoBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 15 * 1024 * 1024);
+            const rawVideo = await downloadBoundedMedia(activeSock, mediaTarget, 64 * 1024 * 1024);
+            const cut = await trimVideoForSticker(rawVideo, { maxSeconds: 9.9, start: requestedStart, totalSeconds: declaredSec });
+            const videoBuffer = cut.buffer;
+            if (cut.trimmed) emitLog('INFO', `Vídeo cortado automaticamente: ${cut.start}s → ${Math.round((cut.start + cut.seconds) * 10) / 10}s.`);
             const opusResult = await encodeOggOpusForSoundSticker(videoBuffer, {
               ext: 'mp4',
               maxSeconds: 9.9,
@@ -664,6 +867,7 @@ export function createWhatsAppController({
             }
             state.messagesHandled += 1;
             notifyState();
+            await award(activeSock, { kind: 'fs', sender: senderKey, name: senderName, jid, rawMsg });
             await publishToChannels(activeSock, {
               kind: opusResult ? 'sound_sticker' : 'sticker',
               config,
@@ -680,16 +884,24 @@ export function createWhatsAppController({
           }
           if (mediaTarget?.kind === 'image') {
             const imgBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
-            const opusResult = await makeChimeOgg();
-            if (opusResult) {
-              const animImg = await makeAnimatedCardFromImage(imgBuffer, parsed.args, {
-                ...stickerMeta,
-                soundSha256: opusResult.sha256Base64,
+            const guess = await funVoiceForImage(activeSock, { imgBuffer, config, sender: senderKey, jid, rawMsg, isOwner, hint: parsed.args });
+            const generateTts = ttsGenerator || textToSpeechMp3;
+            let opusResult = null;
+            try {
+              const spoken = await generateTts(guess.phrase, {
+                voicePreset: voicePresetForMood(guess.mood, config.settings.voicePreset || 'natural'),
+                humanize: config.settings.voiceHumanized !== false,
               });
+              opusResult = await encodeOggOpusForSoundSticker(spoken, { ext: 'mp3', maxSeconds: 9.9 });
+            } catch {}
+            if (!opusResult) opusResult = await makeChimeOgg();
+            if (opusResult) {
+              const animImg = await makeTalkingImageSticker(imgBuffer, { ...stickerMeta, soundSha256: opusResult.sha256Base64 });
               await sendNativeSoundSticker(activeSock, jid, { webpBuffer: animImg, opusResult, quoted: rawMsg });
-              emitLog('BOT', 'Figurinha com som nativo (a partir da foto) enviada!');
+              emitLog('BOT', `Figurinha falante enviada: "${guess.phrase.slice(0, 40)}".`);
               state.messagesHandled += 1;
               notifyState();
+              await award(activeSock, { kind: 'fs', sender: senderKey, name: senderName, jid, rawMsg });
               await publishToChannels(activeSock, {
                 kind: 'sound_sticker',
                 config,
@@ -699,30 +911,43 @@ export function createWhatsAppController({
                   sendNativeSoundSticker(activeSock, targetJid, { webpBuffer: animImg, opusResult }),
               });
             } else {
-              const sticker = await makeSticker(imgBuffer, parsed.args, stickerMeta);
+              const sticker = await makeSticker(imgBuffer, '', stickerMeta);
               await sendSafe(activeSock, jid, { sticker, isAnimated: false }, rawMsg);
-              emitLog('BOT', 'Figurinha de foto enviada.');
+              emitLog('BOT', 'Figurinha de foto enviada (sem FFmpeg para som).');
               state.messagesHandled += 1;
               notifyState();
+              await award(activeSock, { kind: 'f', sender: senderKey, name: senderName, jid, rawMsg });
             }
             return;
           }
           await sendSafe(activeSock, jid, {
-            text: `Encaminhe ou envie um *vídeo curto (até 10s)* ou foto e mande *${config.settings.prefix}fs* (na legenda, respondendo ao vídeo ou logo depois).\n\nPara gerar figurinha com som a partir de um texto escrito, use: *${config.settings.prefix}fst seu texto*`,
+            text: `Encaminhe ou envie um *vídeo* (qualquer duração — eu corto ~10s automaticamente) ou foto e mande *${config.settings.prefix}fs* (na legenda, respondendo ao vídeo ou logo depois).\n✂️ Quer outro trecho? Use *${config.settings.prefix}fs 15* (começa no segundo 15) ou *${config.settings.prefix}fs 1:05*.\n\nPara gerar figurinha com som a partir de um texto escrito, use: *${config.settings.prefix}fst seu texto*`,
           }, rawMsg);
           return;
         }
 
         if (featureName === 'fst') {
-          if (!parsed.args) {
+          const fstMedia = parsed.args ? extracted.mediaTarget : mediaTarget;
+          if (!parsed.args && fstMedia?.kind !== 'image') {
             await sendSafe(activeSock, jid, {
-              text: `Escreva o texto na frente do comando!\nExemplo: *${config.settings.prefix}fst Bom dia galera!*`,
+              text: `Escreva o texto na frente do comando!\nExemplo: *${config.settings.prefix}fst Bom dia galera!*\n\n💡 Ou envie uma *foto* com *${config.settings.prefix}fst* (sem texto) e eu invento uma fala divertida sobre ela!`,
             }, rawMsg);
             return;
           }
+          let imgBuffer = null;
+          let spokenText = parsed.args;
+          let mood = moodFromText(parsed.args);
+          if (fstMedia?.kind === 'image') {
+            imgBuffer = await downloadBoundedMedia(activeSock, fstMedia, 5 * 1024 * 1024);
+            if (!spokenText) {
+              const guess = await funVoiceForImage(activeSock, { imgBuffer, config, sender: senderKey, jid, rawMsg, isOwner });
+              spokenText = guess.phrase;
+              mood = guess.mood;
+            }
+          }
           const generateTts = ttsGenerator || textToSpeechMp3;
-          const spokenMp3 = await generateTts(parsed.args, {
-            voicePreset: config.settings.voicePreset || 'natural',
+          const spokenMp3 = await generateTts(spokenText, {
+            voicePreset: parsed.args ? (config.settings.voicePreset || 'natural') : voicePresetForMood(mood, config.settings.voicePreset || 'natural'),
             humanize: config.settings.voiceHumanized !== false,
           });
           const opusResult = await encodeOggOpusForSoundSticker(spokenMp3, { ext: 'mp3', maxSeconds: 9.9 });
@@ -731,19 +956,19 @@ export function createWhatsAppController({
           }
           const soundMeta = { ...stickerMeta, soundSha256: opusResult.sha256Base64 };
           let stickerBuf;
-          if (extracted.mediaTarget?.kind === 'image') {
-            const imgBuffer = await downloadBoundedMedia(activeSock, extracted.mediaTarget, 5 * 1024 * 1024);
-            stickerBuf = await makeAnimatedCardFromImage(imgBuffer, parsed.args, soundMeta);
-          } else if (extracted.mediaTarget?.kind === 'video') {
-            const videoBuffer = await downloadBoundedMedia(activeSock, extracted.mediaTarget, 15 * 1024 * 1024);
+          if (imgBuffer) {
+            stickerBuf = await makeTalkingImageSticker(imgBuffer, soundMeta);
+          } else if (fstMedia?.kind === 'video') {
+            const videoBuffer = await downloadBoundedMedia(activeSock, fstMedia, 15 * 1024 * 1024);
             stickerBuf = await makeAnimatedSticker(videoBuffer, soundMeta, { maxSeconds: 10, allowSoundLimit: true });
           } else {
-            stickerBuf = await makeAnimatedTextSticker(parsed.args, soundMeta);
+            stickerBuf = await makeVoiceFaceSticker(mood, soundMeta);
           }
           await sendNativeSoundSticker(activeSock, jid, { webpBuffer: stickerBuf, opusResult, quoted: rawMsg });
           state.messagesHandled += 1;
-          emitLog('BOT', `Figurinha com voz humanizada ("${parsed.args.slice(0, 26)}") enviada!`);
+          emitLog('BOT', `Figurinha com voz ("${spokenText.slice(0, 26)}") enviada!`);
           notifyState();
+          await award(activeSock, { kind: 'fst', sender: senderKey, name: senderName, jid, rawMsg });
           await publishToChannels(activeSock, {
             kind: 'sound_sticker',
             config,
@@ -772,6 +997,7 @@ export function createWhatsAppController({
           state.messagesHandled += 1;
           emitLog('BOT', extractedAudio ? 'Figurinha animada + som do vídeo enviados.' : 'Figurinha animada enviada.');
           notifyState();
+          await award(activeSock, { kind: 'a', sender: senderKey, name: senderName, jid, rawMsg });
           await publishToChannels(activeSock, {
             kind: 'sticker',
             config,
@@ -783,6 +1009,17 @@ export function createWhatsAppController({
         }
       }
 
+      const known = isKnownCommand(config, parsed.name);
+      if (!known && config.settings.commandsOnly !== false) {
+        // Nada fora do padrão: comando desconhecido fica em silêncio, salvo erro de digitação provável.
+        const suggestion = suggestCommand(config, parsed.name);
+        if (suggestion) {
+          await sendSafe(activeSock, jid, { text: `🤔 Comando *${config.settings.prefix}${parsed.name}* não existe. Você quis dizer *${config.settings.prefix}${suggestion}*?` }, rawMsg);
+        } else {
+          emitLog('INFO', `Ignorado (fora do padrão): ${config.settings.prefix}${parsed.name}`);
+        }
+        return;
+      }
       const textReply = reply(config, parsed.text);
       if (textReply) {
         await sendSafe(activeSock, jid, { text: textReply }, rawMsg);
@@ -791,10 +1028,13 @@ export function createWhatsAppController({
         notifyState();
       }
     } catch (error) {
+      if (error?.silent) return;
       const friendly = String(error?.message || 'Não consegui concluir esse comando agora.').slice(0, 800);
       emitLog('WARN', friendly);
       notifyState();
       await sendSafe(activeSock, jid, { text: friendly }, rawMsg).catch(() => {});
+    } finally {
+      if (acquiredBusy) busyUsers.delete(senderJid);
     }
   }
 

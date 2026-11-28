@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Check, Copy, Download, FolderDown, Terminal } from 'lucide-react';
+import { Check, Copy, Download, FolderDown, RefreshCw, Terminal } from 'lucide-react';
 import { Modal } from './ui';
 
 type BundleFiles = Record<string, string>;
@@ -168,6 +168,7 @@ export function ExportModal({
             </>
           )}
         </div>
+        <LiveUpdateBox />
       </div>
       <div className="modal-footer">
         <button type="button" className="button secondary" onClick={close}>
@@ -175,5 +176,48 @@ export function ExportModal({
         </button>
       </div>
     </Modal>
+  );
+}
+
+function LiveUpdateBox() {
+  const [url, setUrl] = useState('');
+  const [info, setInfo] = useState<{ version: string; files: number } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  useEffect(() => {
+    const link = `${window.location.origin}/api/update`;
+    setUrl(link);
+    fetch('/api/update', { cache: 'no-store' })
+      .then(r => r.json())
+      .then((d: { version?: string; files?: unknown[] }) => { if (d.version) setInfo({ version: d.version, files: d.files?.length || 0 }); })
+      .catch(() => {});
+  }, []);
+  return (
+    <div className="export-option-box">
+      <div className="export-option-head">
+        <RefreshCw size={17} />
+        <div>
+          <strong>Atualização ao vivo — sem baixar o ZIP de novo</strong>
+          <small>
+            No bot rodando no PC, abra <code>http://127.0.0.1:3001</code> → <b>🔄 Atualizações</b>, cole este link como fonte e clique em <b>Importar agora</b>. Toda alteração feita aqui fica disponível na hora; o bot reinicia sozinho mantendo a sessão do WhatsApp.
+          </small>
+        </div>
+      </div>
+      <div className="export-cmd-row">
+        <input readOnly value={url} aria-label="Link de atualização ao vivo" onFocus={e => e.currentTarget.select()} />
+        <button
+          type="button"
+          className="button primary"
+          disabled={!url}
+          onClick={() => { void navigator.clipboard?.writeText(url).then(() => { setCopiedLink(true); setTimeout(() => setCopiedLink(false), 1800); }); }}
+        >
+          {copiedLink ? <Check size={15} /> : <Copy size={15} />}
+          {copiedLink ? 'Copiado!' : 'Copiar link'}
+        </button>
+      </div>
+      <small className="field-help">
+        {info ? <>Versão publicada agora: <code>{info.version}</code> · {info.files} arquivos monitorados. </> : null}
+        Também aceita o seu GitHub (<code>https://github.com/andreiby1245-del/meurepositoriob</code>), lendo a pasta <code>src/bot</code>.
+      </small>
+    </div>
   );
 }

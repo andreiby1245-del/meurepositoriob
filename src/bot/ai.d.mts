@@ -37,9 +37,13 @@ export function askOpenAI(prompt: string, options?: { apiKey?: string; model?: s
 export function runAiAssistant(options: {
   text: string;
   context?: { hasImage?: boolean; hasVideo?: boolean };
-  settings?: { name?: string; author?: string; prefix?: string; greeting?: string; openaiKey?: string; braveKey?: string };
+  settings?: { name?: string; author?: string; prefix?: string; greeting?: string; openaiKey?: string; braveKey?: string; geminiKey?: string; groqKey?: string };
   searchImpl?: (query: string, options?: { raw?: boolean; settings?: Record<string, unknown> }) => Promise<SearchResult[] | string>;
   history?: string[];
-}): Promise<AiResult>;
+  quota?: {
+    peek: () => { used: number; limit: number; remaining: number; unlimited: boolean };
+    consume: () => { used: number; limit: number; remaining: number; unlimited: boolean };
+  };
+}): Promise<AiResult & { provider?: string }>;
 export const INTENT_PATTERNS: Array<{ intent: string; command: string | null; weight: number; patterns: RegExp[] }>;
 export const STOPWORDS: Set<string>;

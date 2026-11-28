@@ -32,6 +32,11 @@ function normalizeSettings(raw: Partial<BotSettings> | undefined, fallback: BotS
     voicePreset: voice,
     voiceHumanized: typeof s.voiceHumanized === 'boolean' ? s.voiceHumanized : fallback.voiceHumanized !== false,
     pairingPhone: typeof s.pairingPhone === 'string' ? s.pairingPhone.replace(/\D/g, '').slice(0, 15) || undefined : fallback.pairingPhone,
+    commandsOnly: typeof s.commandsOnly === 'boolean' ? s.commandsOnly : fallback.commandsOnly !== false,
+    geminiKey: s.geminiKey ? String(s.geminiKey).trim().slice(0, 240) : (fallback.geminiKey || undefined),
+    groqKey: s.groqKey ? String(s.groqKey).trim().slice(0, 240) : (fallback.groqKey || undefined),
+    aiDailyLimit: Number.isFinite(Number(s.aiDailyLimit)) && Number(s.aiDailyLimit) >= 0
+      ? Math.min(1000, Math.round(Number(s.aiDailyLimit))) : (fallback.aiDailyLimit ?? 25),
     primaryGroupJid: typeof s.primaryGroupJid === 'string' && /^\d+(?:-\d+)?@g\.us$/.test(s.primaryGroupJid.trim())
       ? s.primaryGroupJid.trim() : fallback.primaryGroupJid,
   };
