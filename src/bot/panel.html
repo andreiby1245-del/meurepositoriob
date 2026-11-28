@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Bmax 2.0 · Painel de Controle Local</title>
+<link rel="stylesheet" href="/panel-extra.css"/>
+<style>
+  :root{
+    color-scheme:dark;
+    --bg:#101312;--side:#141715;--panel:#191c1a;--panel-high:#1d211e;
+    --line:#2e322f;--line-soft:#272c28;--text:#ecf0ec;--muted:#99a19b;--faint:#748077;
+    --accent:#b6ed85;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;min-height:100vh}
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer;border:0;background:transparent}
+  code,kbd,.mono{font-family:var(--mono)}
+  code{background:#222b22;color:#c2e5a8;border:1px solid #354333;padding:1px 5px;border-radius:4px;font-size:.9em}
+  .shell{display:flex;min-height:100vh}
+  .sidebar{width:234px;flex-shrink:0;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+  .brand{height:76px;display:flex;align-items:center;gap:11px;padding:0 20px;border-bottom:1px solid var(--line-soft)}
+  .brand-logo{width:34px;height:34px;color:var(--accent);display:grid;place-items:center;flex-shrink:0}
+  .brand-text strong{display:block;font-size:21px;letter-spacing:-.8px;line-height:1.1}
+  .brand-text strong span{color:var(--accent)}
+  .brand-text small{font:8.5px var(--mono);letter-spacing:1.8px;color:#92a18f}
+  .ws-box{margin:14px 14px 6px;padding:10px 11px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(120deg,#202520,#191d1a);display:flex;align-items:center;gap:9px}
+  .ws-icon{width:28px;height:28px;border-radius:6px;background:#2a3228;border:1px solid #3c4638;display:grid;place-items:center;color:#b8d4a3;font-size:13px}
+  .ws-box strong{display:block;font-size:12px}
+  .ws-box small{font-size:9.5px;color:var(--muted)}
+  .nav{padding:10px 12px;flex:1;overflow:auto}
+  .nav-cap{font:9px var(--mono);letter-spacing:1.6px;color:#78847b;margin:14px 10px 8px}
+  .nav-btn{width:100%;display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:7px;color:#a5ada6;font-size:13px;font-weight:500;text-align:left;margin-bottom:3px;border:1px solid transparent}
+  .nav-btn:hover{background:#1d221e;color:var(--text)}
+  .nav-btn.active{color:#c6f0a5;background:linear-gradient(100deg,#2a3826,#232e21);border-color:#384b31}
+  .nav-pill{margin-left:auto;font:9px var(--mono);padding:2px 6px;border-radius:4px;background:#262b27;border:1px solid #353c36;color:#a3ada6}
+  .nav-pill.on{background:#23311f;border-color:#3b5234;color:#b6ed85}
+  .side-foot{margin-top:auto;padding:14px;border-top:1px solid var(--line);display:grid;gap:10px}
+  .host-box{padding:11px 12px;border:1px solid #303a2f;border-radius:8px;background:radial-gradient(ellipse at 100% 100%,#25342166,transparent 75%),#1a201b}
+  .host-box small{font:8.5px var(--mono);letter-spacing:1.2px;color:#a5b89d;display:flex;align-items:center;gap:6px}
+  .host-box strong{display:block;font:600 14px var(--mono);margin:5px 0 2px;color:#dfead9}
+  .host-box span{font:9.5px var(--mono);color:#7e8d80}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{height:58px;border-bottom:1px solid var(--line);background:#121513;display:flex;align-items:center;justify-content:space-between;padding:0 26px;gap:12px}
+  .crumb{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
+  .crumb strong{color:var(--text)}
+  .menu-toggle{display:none;padding:6px 9px;border:1px solid var(--line);border-radius:6px;background:#1a1e1b}
+  .status-pill{display:inline-flex;align-items:center;gap:7px;font:11px var(--mono);padding:5px 11px;border-radius:99px;border:1px solid #33432e;background:#1c281c;color:#b7d9a3}
+  .status-pill.wait{background:#28231d;border-color:#4b4335;color:#d6be8e}
+  .dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+  .content{padding:24px 28px 40px;max-width:1360px;width:100%;margin:0 auto}
+  .head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+  .head-over{font:9px var(--mono);letter-spacing:1.7px;color:#8e9d8d;margin-bottom:4px}
+  .head h1{margin:0;font-size:29px;letter-spacing:-1px}
+  .head p{margin:5px 0 0;color:var(--muted);font-size:13px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:11px;overflow:hidden}
+  .panel-hd{padding:13px 17px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .panel-hd h2{margin:0;font-size:14px;font-weight:600}
+  .hero{border:1px solid #354733;border-radius:12px;padding:26px;background:radial-gradient(circle at 88% 35%,#2e472844,transparent 48%),linear-gradient(108deg,#1c2a1e 0%,#152117 55%,#111913 100%);display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:16px}
+  .hero h2{margin:6px 0 8px;font-size:34px;letter-spacing:-1.2px;line-height:1.1}
+  .hero h2 span{color:var(--accent)}
+  .hero p{margin:0 0 18px;color:#b3c0b0;max-width:560px;line-height:1.6}
+  .btn-row{display:flex;gap:10px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 14px;border-radius:7px;font-size:12.5px;font-weight:600;border:1px solid #374038;background:#212622;color:#dce4db}
+  .btn:hover{background:#2a312b}
+  .btn.pri{background:var(--accent);border-color:#c6f29e;color:#182612}
+  .btn.pri:hover{background:#c8fa9e}
+  .btn.danger{background:#5d382e;border-color:#845042;color:#fae0d7}
+  .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:16px}
+  .metric{background:linear-gradient(120deg,#1c201d,#181b19);border:1px solid var(--line);border-radius:10px;padding:15px 16px}
+  .metric small{font-size:11.5px;color:#aeb7af;display:block}
+  .metric strong{display:block;font-size:26px;letter-spacing:-.8px;margin:7px 0 3px;color:var(--text)}
+  .metric strong.green{color:var(--accent)}
+  .metric span{font-size:10.5px;color:#839085}
+  .grid-2{display:grid;grid-template-columns:1.45fr 1fr;gap:16px}
+  .wa-grid{display:grid;grid-template-columns:1.3fr 1fr;gap:18px;align-items:start}
+  .qr-stage{margin:18px;min-height:310px;border:1px dashed #394737;border-radius:10px;background:radial-gradient(ellipse at 50% 0%,#23322255,transparent 70%),#121613;display:grid;place-items:center;padding:20px;text-align:center}
+  .qr-stage.connected{border-style:solid;border-color:#3d5637;background:radial-gradient(ellipse at 50% 0%,#2e472866,transparent 72%),#141b14}
+  .qr-wrap{background:#f4faef;padding:12px;border-radius:12px;display:inline-block}
+  .qr-wrap img{display:block;width:248px;height:248px}
+  .term{margin:14px;border:1px solid #2a302b;border-radius:8px;background:#101411;overflow:hidden}
+  .term-bar{padding:7px 12px;background:#1d221e;border-bottom:1px solid #2a302b;font:10px var(--mono);color:#8d998f;display:flex;justify-content:space-between}
+  .term-logs{padding:12px;height:210px;overflow:auto;font:11.5px/1.85 var(--mono)}
+  .term.tall .term-logs{height:340px}
+  .log-row{display:grid;grid-template-columns:64px 36px 1fr;gap:8px}
+  .log-row time{color:#66746a}
+  .lvl-OK,.lvl-BOT{color:#a8dd88}.lvl-CMD{color:#d7be8e}.lvl-WARN{color:#e0a390}.lvl-INFO{color:#8eb2ce}
+  .term-form{display:flex;gap:8px;padding:8px 12px;border-top:1px solid #262e27;background:#131814}
+  .term-form input{flex:1;background:transparent;border:0;outline:0;font:12px var(--mono)}
+  .quick-list{padding:6px 16px 12px}
+  .quick-item{width:100%;display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--line-soft);text-align:left}
+  .quick-item:last-child{border:0}
+  .quick-item strong{display:block;font-size:13px}
+  .quick-item small{color:var(--muted);font-size:11px}
+  .quick-item:hover strong{color:var(--accent)}
+  .form-pad{padding:20px;display:grid;gap:15px}
+  .row-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  label.fld{display:grid;gap:6px;font-size:12px;color:#c9d2ca;font-weight:500}
+  label.fld input,label.fld select,label.fld textarea,.toolbar input,.toolbar select{width:100%;padding:9px 11px;border:1px solid #343e36;border-radius:6px;background:#131814;font-size:12.5px}
+  .toolbar{padding:14px 16px;display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+  .toolbar input{max-width:300px}
+  .toolbar select{max-width:210px}
+  table{width:100%;border-collapse:collapse}
+  th{padding:10px 15px;text-align:left;font:10px var(--mono);color:#8a978c;background:#141915;border-bottom:1px solid var(--line);text-transform:uppercase}
+  td{padding:13px 15px;border-bottom:1px solid #282e29;vertical-align:middle}
+  tr:last-child td{border-bottom:0}
+  .tag{display:inline-block;padding:3px 8px;border-radius:4px;font-size:10.5px;border:1px solid #3a4536;background:#263024;color:#b9cfa9}
+  .switch{width:34px;height:19px;border-radius:99px;background:#353d36;border:1px solid #4a534b;position:relative;display:inline-block;vertical-align:middle}
+  .switch span{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#aeb6af;transition:.16s}
+  .switch.on{background:#9fc77f;border-color:#b2d793}
+  .switch.on span{left:17px;background:#1c2917}
+  .mod-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+  .mod-card{padding:18px;display:flex;flex-direction:column;gap:10px}
+  .mod-card h3{margin:0;font-size:16.5px}
+  .mod-card p{margin:0;color:var(--muted);font-size:12px;line-height:1.6;flex:1}
+  .mod-chips{display:flex;gap:5px;flex-wrap:wrap}
+  .mod-foot{padding-top:12px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+  .note{margin-top:16px;padding:14px 16px;border:1px solid #313c32;border-radius:8px;background:#1b211c;font-size:12px;color:#a5b2a5;line-height:1.65}
+  .note strong{color:#d2ded0}
+  .modal-bg{position:fixed;inset:0;background:#050806bb;backdrop-filter:blur(4px);display:none;place-items:center;padding:16px;z-index:100}
+  .modal-bg.open{display:grid}
+  .modal{width:min(100%,520px);background:#1a1f1b;border:1px solid #3c473c;border-radius:12px;overflow:hidden}
+  .toast{position:fixed;right:20px;bottom:20px;z-index:120;padding:11px 16px;border-radius:8px;border:1px solid #496041;background:#243022;color:#cde4bd;font-size:12.5px;display:none}
+  .toast.err{border-color:#6e473b;background:#352521;color:#f0c7ba}
+  .toast.show{display:block}
+  .banner-offline{display:none;margin-bottom:16px;padding:12px 15px;border:1px solid #665232;background:#2a2317;color:#e7cf9d;border-radius:8px;font-size:12.5px}
+  @media(max-width:980px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-2,.wa-grid,.mod-grid{grid-template-columns:1fr}}
+  @media(max-width:760px){
+    .sidebar{position:fixed;left:0;top:0;bottom:0;z-index:80;transform:translateX(-100%);transition:transform .18s}
+    .shell.mob .sidebar{transform:translateX(0)}
+    .menu-toggle{display:inline-flex}
+    .content{padding:18px 14px 36px}
+    .row-2{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div class="shell" id="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg width="32" height="32" viewBox="0 0 40 40" fill="none"><path d="M17 3h6v5h5.5A7.5 7.5 0 0 1 36 15.5V19h3v9h-3v3a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-3H1v-9h3v-3.5A7.5 7.5 0 0 1 11.5 8H17V3Z" fill="currentColor"/><path d="M10 17a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3v-8Z" fill="#162018"/><path d="M14 18h4v6h-4zm8 0h4v6h-4z" fill="currentColor"/><path d="M16 31h8" stroke="#162018" stroke-width="2" stroke-linecap="round"/></svg>
+      </div>
+      <div class="brand-text">
+        <strong>Bmax 2.0<span>.</span></strong>
+        <small>PAINEL LOCAL PC</small>
+      </div>
+    </div>
+    <div class="ws-box">
+      <div class="ws-icon">⚡</div>
+      <div>
+        <strong id="sideBotName">Bmax 2.0</strong>
+        <small>Controle HTML + QR Code</small>
+      </div>
+    </div>
+    <nav class="nav" aria-label="Navegação do painel">
+      <div class="nav-cap">WORKSPACE</div>
+      <button class="nav-btn active" data-page="overview" onclick="go('overview')">Visão geral</button>
+      <button class="nav-btn" data-page="whatsapp" onclick="go('whatsapp')">Conectar QR <span class="nav-pill" id="qrSidePill">QR</span></button>
+      <button class="nav-btn" data-page="ai" onclick="go('ai')">🧠 Inteligência IA</button>
+      <button class="nav-btn" data-page="channels" onclick="go('channels')">📢 Canais <span class="nav-pill" id="channelsCountPill">00</span></button>
+      <button class="nav-btn" data-page="bot" onclick="go('bot')">Meu bot</button>
+      <button class="nav-btn" data-page="commands" onclick="go('commands')">Comandos <span class="nav-pill" id="cmdCountPill">00</span></button>
+      <button class="nav-btn" data-page="modules" onclick="go('modules')">Módulos</button>
+      <div class="nav-cap">DESENVOLVIMENTO</div>
+      <button class="nav-btn" data-page="terminal" onclick="go('terminal')">Terminal</button>
+      <button class="nav-btn" data-page="extensions" onclick="go('extensions')">Extensões &amp; PC</button>
+    </nav>
+    <div class="side-foot">
+      <div class="host-box">
+        <small><i class="dot" style="color:var(--accent)"></i> RODANDO NO PC</small>
+        <strong>127.0.0.1</strong>
+        <span id="sideAuthor">Autoria: Andrey</span><br/>
+        <span id="liveSyncBadge" style="font-size:9px;color:#a9d889">○ Conectando sincronização...</span>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb">
+        <button class="menu-toggle" onclick="document.getElementById('shell').classList.toggle('mob')">☰ Menu</button>
+        <span>Bmax 2.0</span><span>/</span><strong id="crumbTitle">Visão geral</strong>
+      </div>
+      <span class="status-pill wait" id="topStatus"><i class="dot"></i><span id="topStatusTxt">Iniciando...</span></span>
+    </header>
+
+    <div class="content">
+      <div class="banner-offline" id="offlineBanner">
+        Você abriu o HTML como arquivo estático (<code>file://</code>). Para gerar o QR Code e salvar no <code>config.json</code>, dê 2 cliques em <b>INICIAR-WINDOWS.bat</b> (ou rode <code>bash iniciar.sh</code>) e acesse <code>http://127.0.0.1:3001</code>.
+      </div>
+
+      <div class="head">
+        <div>
+          <div class="head-over" id="pageOver">DASHBOARD · BMAX 2.0</div>
+          <h1 id="pageTitle">Visão geral</h1>
+          <p id="pageDesc">Controle completo do seu bot WhatsApp direto pelo navegador do seu PC.</p>
+        </div>
+        <div class="btn-row" id="headActions"></div>
+      </div>
+
+      <section id="view-overview"></section>
+      <section id="view-whatsapp" style="display:none"></section>
+      <section id="view-ai" style="display:none"></section>
+      <section id="view-channels" style="display:none"></section>
+      <section id="view-bot" style="display:none"></section>
+      <section id="view-commands" style="display:none"></section>
+      <section id="view-modules" style="display:none"></section>
+      <section id="view-terminal" style="display:none"></section>
+      <section id="view-extensions" style="display:none"></section>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="cmdModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Editor de comando">
+    <div class="panel-hd">
+      <h2 id="cmdModalTitle">Novo comando</h2>
+      <button onclick="closeCmdModal()" aria-label="Fechar">✕</button>
+    </div>
+    <form class="form-pad" onsubmit="saveCommand(event)">
+      <input type="hidden" id="editCmdId"/>
+      <div class="row-2">
+        <label class="fld">Nome do comando (sem prefixo)
+          <input id="editCmdName" required maxlength="24" pattern="[a-z0-9][a-z0-9_-]*" placeholder="boas-vindas"/>
+        </label>
+        <label class="fld">Módulo
+          <select id="editCmdMod"></select>
+        </label>
+      </div>
+      <label class="fld">Descrição
+        <input id="editCmdDesc" required maxlength="120" placeholder="O que esse comando faz?"/>
+      </label>
+      <label class="fld">Resposta do bot
+        <textarea id="editCmdResp" rows="4" required maxlength="2000" placeholder="Escreva a resposta usando {{bot}}, {{autor}}, {{hora}}, {{comandos}}..."></textarea>
+      </label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn" style="min-height:28px;padding:0 9px;font-size:11px" onclick="insertVar('{{bot}}')">{{bot}}</button>
+        <button type="button" class="btn" style="min-height:28px;padding:0 9px;font-size:11px" onclick="insertVar('{{autor}}')">{{autor}}</button>
+        <button type="button" class="btn" style="min-height:28px;padding:0 9px;font-size:11px" onclick="insertVar('{{hora}}')">{{hora}}</button>
+        <button type="button" class="btn" style="min-height:28px;padding:0 9px;font-size:11px" onclick="insertVar('{{data}}')">{{data}}</button>
+        <button type="button" class="btn" style="min-height:28px;padding:0 9px;font-size:11px" onclick="insertVar('{{saudacao}}')">{{saudacao}}</button>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--line)">
+        <button type="button" class="btn" onclick="closeCmdModal()">Cancelar</button>
+        <button type="submit" class="btn pri">Salvar comando</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const PAGE_META = {
+  overview: ['Visão geral', 'DASHBOARD · BMAX 2.0', 'Acompanhe seu bot, teste comandos e conecte ao WhatsApp pelo PC.'],
+  whatsapp: ['Conectar QR', 'WHATSAPP WEB · QR CODE', 'Escaneie o QR ou use o código de pareamento com seu número.'],
+  ai: ['Inteligência IA', 'ENTENDIMENTO NATURAL', 'Fale sem comandos, teste a IA e escolha a voz humanizada das figurinhas.'],
+  channels: ['Canais', 'ENCAMINHAMENTO AUTOMÁTICO', 'Selecione o Grupo principal e o canal de destino das figurinhas com som.'],
+  bot: ['Meu bot', 'IDENTIDADE E AUTORIA', 'Personalize o nome, sua autoria nas figurinhas e o prefixo dos comandos.'],
+  commands: ['Comandos', 'RESPOSTAS E GATILHOS', 'Crie, edite, pause ou remova os comandos salvos no config.json.'],
+  modules: ['Módulos', 'RECURSOS DO BMAX 2.0', 'Ative ou pause figurinhas, downloads de MP4, pesquisa e utilidades.'],
+  terminal: ['Terminal', 'CONSOLE LOCAL', 'Teste respostas e acompanhe os eventos em tempo real.'],
+  extensions: ['Extensões & PC', 'PROGRAMAS DO COMPUTADOR', 'Veja o que instalar no PC para todos os recursos funcionarem 100%.'],
+};
+
+let currentPage = 'overview';
+let appConfig = { settings: { name: 'Bmax 2.0', author: 'Desenvolvedor', prefix: '!', greeting: '', timezone: 'America/Sao_Paulo' }, commands: [], modules: [] };
+let waState = { status: 'disconnected', qrDataUrl: null, pairingCode: null, pairingPhone: null, pairingError: null, phone: null, userName: null, messagesHandled: 0, lastError: null, recentEvents: [] };
+let pairingPhoneDraft = null;
+let localLogs = [];
+let cmdSearch = '';
+let cmdFilter = 'all';
+
+function esc(v){ return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function toast(msg, err=false){
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (err ? ' err' : '');
+  setTimeout(() => el.classList.remove('show'), 3600);
+}
+function activeCmds(){
+  return (appConfig.commands || []).filter(c => c.enabled && (appConfig.modules || []).some(m => m.id === c.module && m.enabled));
+}
+
+async function api(url, opts){
+  const r = await fetch(url, { cache: 'no-store', ...opts });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || 'Falha na operação.');
+  return d;
+}
+
+let liveRevision = -1;
+let liveConnected = false;
+function applyLiveState(data){
+  if (!data?.config || !data?.wa) return;
+  if (typeof data.revision === 'number' && data.revision < liveRevision) return;
+  const cfgChanged = JSON.stringify(appConfig) !== JSON.stringify(data.config);
+  const waChanged = JSON.stringify(waState) !== JSON.stringify(data.wa);
+  const logsChanged = (localLogs.at(-1)?.id || '') !== (data.logs?.at(-1)?.id || '');
+  liveRevision = Math.max(liveRevision, data.revision || 0);
+  appConfig = data.config;
+  waState = data.wa;
+  localLogs = data.logs || [];
+  if (pairingPhoneDraft === null) pairingPhoneDraft = data.config.settings?.pairingPhone || '';
+  updateChrome();
+  if (!cfgChanged && !waChanged && !logsChanged) return;
+  if (document.getElementById('cmdModal').classList.contains('open')) return;
+  const active = document.activeElement;
+  const editing = active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && active.closest('#view-' + currentPage);
+  if (editing) {
+    if (currentPage === 'terminal' || currentPage === 'overview') {
+      const box = document.getElementById('fullTermLogs') || document.querySelector('#view-overview .term-logs');
+      if (box) box.innerHTML = renderLogsHtml(currentPage === 'overview' ? localLogs.slice(-6) : localLogs);
+    }
+    return;
+  }
+  renderCurrent();
+}
+async function syncAll(){
+  if (location.protocol === 'file:') {
+    document.getElementById('offlineBanner').style.display = 'block';
+    return;
+  }
+  try { applyLiveState(await api('/api/state')); } catch {}
+}
+function startLiveSync(){
+  if (location.protocol === 'file:') return;
+  if (typeof EventSource === 'function') {
+    const stream = new EventSource('/events');
+    stream.onopen = () => { liveConnected = true; document.getElementById('liveSyncBadge').textContent = '● Sincronização ao vivo'; };
+    stream.onmessage = e => {
+      try { applyLiveState(JSON.parse(e.data)); } catch {}
+    };
+    stream.onerror = () => { liveConnected = false; document.getElementById('liveSyncBadge').textContent = '○ Reconectando...'; };
+    window.addEventListener('beforeunload', () => stream.close());
+  }
+  setInterval(() => { if (!document.hidden && !liveConnected) void syncAll(); }, 12000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void syncAll(); });
+}
+
+function updateChrome(){
+  document.getElementById('sideBotName').textContent = appConfig.settings.name || 'Bmax 2.0';
+  document.getElementById('sideAuthor').textContent = 'Autoria: ' + (appConfig.settings.author || 'Desenvolvedor');
+  document.getElementById('cmdCountPill').textContent = String((appConfig.commands || []).length).padStart(2, '0');
+  document.getElementById('channelsCountPill').textContent = String((appConfig.channels || []).filter(c => c.enabled).length).padStart(2, '0');
+  const qrPill = document.getElementById('qrSidePill');
+  const topPill = document.getElementById('topStatus');
+  const topTxt = document.getElementById('topStatusTxt');
+  if (waState.status === 'connected') {
+    qrPill.textContent = 'ON'; qrPill.className = 'nav-pill on';
+    topPill.className = 'status-pill';
+    topTxt.textContent = 'WhatsApp conectado' + (waState.phone ? ' · ' + waState.phone : '');
+  } else if (waState.status === 'qr') {
+    qrPill.textContent = 'QR'; qrPill.className = 'nav-pill';
+    topPill.className = 'status-pill wait';
+    topTxt.textContent = 'Aguardando leitura do QR Code';
+  } else {
+    qrPill.textContent = 'OFF'; qrPill.className = 'nav-pill';
+    topPill.className = 'status-pill wait';
+    topTxt.textContent = waState.status === 'connecting' ? 'Conectando...' : 'Desconectado';
+  }
+}
+
+function go(page){
+  currentPage = page;
+  document.getElementById('shell').classList.remove('mob');
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  Object.keys(PAGE_META).forEach(p => {
+    document.getElementById('view-' + p).style.display = p === page ? 'block' : 'none';
+  });
+  const [title, over, desc] = PAGE_META[page];
+  document.getElementById('crumbTitle').textContent = title;
+  document.getElementById('pageTitle').textContent = title;
+  document.getElementById('pageOver').textContent = over;
+  document.getElementById('pageDesc').textContent = desc;
+  const acts = document.getElementById('headActions');
+  acts.innerHTML = page === 'commands'
+    ? '<button class="btn pri" onclick="openCmdModal()">+ Novo comando</button>'
+    : page === 'overview'
+    ? '<button class="btn pri" onclick="go(\'whatsapp\')">Abrir QR Code</button>'
+    : '';
+  renderCurrent();
+  if (page === 'channels' && typeof loadLocalGroups === 'function') void loadLocalGroups();
+}
+
+function renderLogsHtml(rows){
+  if (!rows.length) return '<div style="color:#7c897e">Sem eventos recentes ainda.</div>';
+  return rows.map(l => {
+    const t = new Date(l.at).toLocaleTimeString('pt-BR', { hour12: false });
+    return `<div class="log-row"><time>${esc(t)}</time><span class="lvl-${esc(l.level)}">${esc(l.level)}</span><span>${esc(l.text)}</span></div>`;
+  }).join('');
+}
+
+function renderCurrent(){
+  if (currentPage === 'overview') renderOverview();
+  else if (currentPage === 'whatsapp') renderWhatsapp();
+  else if (currentPage === 'ai') renderAi();
+  else if (currentPage === 'channels') renderChannels();
+  else if (currentPage === 'bot') renderBotSettings();
+  else if (currentPage === 'commands') renderCommands();
+  else if (currentPage === 'modules') renderModules();
+  else if (currentPage === 'terminal') renderTerminal();
+  else if (currentPage === 'extensions') renderExtensions();
+}
+
+function renderOverview(){
+  const activeCount = activeCmds().length;
+  const modCount = (appConfig.modules || []).filter(m => m.enabled).length;
+  const connected = waState.status === 'connected';
+  document.getElementById('view-overview').innerHTML = `
+    <div class="hero">
+      <div>
+        <div class="head-over" style="color:#b8e397">— PAINEL DE CONTROLE NO PC · QR CODE</div>
+        <h2>${esc(appConfig.settings.name || 'Bmax 2.0')}<span>.</span></h2>
+        <p>O Bmax entende pedidos em linguagem natural, gera figurinhas com voz, baixa vídeos públicos de plataformas suportadas até 50 MB e envia figurinhas do Grupo principal para o Canal escolhido.</p>
+        <div class="btn-row">
+          <button class="btn pri" onclick="go('whatsapp')">${connected ? 'Gerenciar WhatsApp conectado' : 'Conectar via QR Code →'}</button>
+          <button class="btn" onclick="go('ai')">🧠 Testar a IA</button>
+          <button class="btn" onclick="go('channels')">📢 Configurar Canal</button>
+        </div>
+      </div>
+    </div>
+    <div class="metrics">
+      <div class="metric"><small>WhatsApp Web</small><strong class="green">${connected ? 'Conectado' : waState.status === 'qr' ? 'QR Pronto' : 'Pronto'}</strong><span>${connected ? esc(waState.phone || 'Ativo no aparelho') : 'Sem API da Meta'}</span></div>
+      <div class="metric"><small>Comandos ativos</small><strong>${String(activeCount).padStart(2, '0')}</strong><span>Prontos no WhatsApp</span></div>
+      <div class="metric"><small>Módulos ativos</small><strong>${String(modCount).padStart(2, '0')}</strong><span>Figurinhas, vídeo e busca</span></div>
+      <div class="metric"><small>Mensagens respondidas</small><strong>${String(waState.messagesHandled || 0).padStart(2, '0')}</strong><span>Nesta sessão local</span></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-hd"><h2>Terminal do sistema</h2><button class="btn" style="min-height:28px;padding:0 10px;font-size:11px" onclick="go('terminal')">Expandir</button></div>
+        <div class="term">
+          <div class="term-bar"><span>bmax-2.0 ~ local</span><span>console</span></div>
+          <div class="term-logs">${renderLogsHtml(localLogs.slice(-6))}</div>
+          <form class="term-form" onsubmit="sendTest(event, 'ovTestIn')">
+            <input id="ovTestIn" placeholder="Teste aqui, ex: ${esc(appConfig.settings.prefix)}menu"/>
+            <button class="btn pri" style="min-height:28px;padding:0 10px;font-size:11px" type="submit">Testar</button>
+          </form>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-hd"><h2>Acesso rápido</h2></div>
+        <div class="quick-list">
+          <button class="quick-item" onclick="go('whatsapp')"><div><strong>Conectar via QR Code</strong><small>Escaneie com o WhatsApp e teste na hora</small></div><span>→</span></button>
+          <button class="quick-item" onclick="go('commands');openCmdModal()"><div><strong>Criar novo comando</strong><small>Adicione respostas personalizadas em config.json</small></div><span>→</span></button>
+          <button class="quick-item" onclick="go('modules')"><div><strong>Gerenciar módulos</strong><small>Ative figurinhas, som MP3, vídeos e pesquisa</small></div><span>→</span></button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderWhatsapp(){
+  const connected = waState.status === 'connected';
+  const isQr = waState.status === 'qr' && waState.qrDataUrl;
+  let stageHtml = '';
+  if (connected) {
+    stageHtml = `<div><div style="font-size:32px;margin-bottom:8px">✅</div><h3 style="margin:0 0 6px">WhatsApp Conectado!</h3><p style="margin:0;color:var(--muted)">${esc(waState.phone || 'Aparelho conectado')}${waState.userName ? ' · ' + esc(waState.userName) : ''}<br/>Comandos respondidos: <b>${waState.messagesHandled}</b></p></div>`;
+  } else if (isQr) {
+    stageHtml = `<div><div class="qr-wrap"><img src="${waState.qrDataUrl}" alt="QR Code WhatsApp Web"/></div><p style="margin:12px 0 0;font-size:12px;color:#aebcae">WhatsApp → <b>Aparelhos conectados</b> → <b>Conectar um aparelho</b></p></div>`;
+  } else if (waState.status === 'connecting') {
+    stageHtml = `<div><h3 style="margin:0 0 6px;color:#e2c687">Conectando ao WhatsApp Web...</h3><p style="margin:0;color:var(--muted);font-size:12.5px">Gerando QR Code, aguarde 1 a 2 segundos.</p></div>`;
+  } else {
+    stageHtml = `<div><h3 style="margin:0 0 6px">Pronto para conectar</h3><p style="margin:0 0 14px;color:var(--muted);font-size:12.5px">${esc(waState.lastError || 'Clique em Gerar QR Code para vincular seu aparelho.')}</p><button class="btn pri" onclick="waAct('connect')">Gerar QR Code agora</button></div>`;
+  }
+
+  document.getElementById('view-whatsapp').innerHTML = `
+    <div class="wa-grid">
+      <div class="panel">
+        <div class="panel-hd"><h2>QR Code ao vivo no PC</h2><span class="tag">${esc(waState.status.toUpperCase())}</span></div>
+        <div class="qr-stage ${connected ? 'connected' : ''}">${stageHtml}</div>
+        <div class="form-pad" style="padding-top:0">
+          ${!connected ? `
+          <div class="pair-box" style="padding:16px;border:1px solid #435939;border-radius:11px;background:linear-gradient(145deg,#1f2d1d,#19231b)">
+            <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:11px">
+              <span style="font-size:20px">🔢</span>
+              <div><strong style="font-size:13.5px;color:#d9edcc">Código de pareamento (alternativa ao QR)</strong>
+                <p style="font-size:11.6px;line-height:1.55;margin:4px 0 0;color:#a0b29c">Informe DDI + DDD + telefone uma vez. O bot salva no seu PC e mostra o QR e o código na mesma tela. Sem número, só o QR pode ser gerado.</p>
+              </div>
+            </div>
+            <form style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" onsubmit="pairPhone(event)">
+              <input id="pairPhoneIn" type="tel" inputmode="numeric" placeholder="DDI + DDD + número (ex: 5511999999999)" value="${esc(pairingPhoneDraft ?? appConfig.settings.pairingPhone ?? '')}" oninput="pairingPhoneDraft=this.value" style="flex:1;min-width:200px;padding:9px 11px;border:1px solid #4a6143;border-radius:6px;background:#111a12"/>
+              <button class="btn pri" type="button" onclick="waAct('connect')">Gerar QR + código</button>
+            </form>
+            ${waState.pairingCode ? `<div style="margin-top:13px;padding:13px;text-align:center;background:#101a12;border:1px solid #7aa965;border-radius:9px"><span style="display:block;font-size:10px;letter-spacing:1px;color:#a6c998">SEU CÓDIGO PARA DIGITAR NO CELULAR</span><strong style="display:block;font:700 27px ui-monospace,Consolas,monospace;letter-spacing:5px;color:#b6ed85;margin:5px 0">${esc(waState.pairingCode)}</strong><span style="display:block;font-size:11px;color:#aebdad">WhatsApp → Aparelhos conectados → Conectar um aparelho → Conectar com número</span></div>` : ''}
+            ${waState.pairingError ? `<div style="margin-top:10px;color:#dfb785;font-size:11px">${esc(waState.pairingError)} · O QR continua disponível. <button class="btn" onclick="waAct('pair')" style="padding:3px 7px;font-size:10px">Tentar código novamente</button></div>` : ''}
+          </div>` : ''}
+          <div class="btn-row">
+            ${!connected ? '<button class="btn" onclick="waAct(\'connect\')">Gerar / Atualizar QR</button>' : ''}
+            <button class="btn" onclick="waAct('disconnect')">Pausar conexão</button>
+            <button class="btn" onclick="waAct('reset')">Trocar número / Novo QR</button>
+          </div>
+        </div>
+      </div>
+      <div style="display:grid;gap:14px">
+        <div class="panel form-pad">
+          <h3 style="margin:0;font-size:15px">Comandos prontos para testar no WhatsApp</h3>
+          <p style="margin:0;color:var(--muted);font-size:12.5px;line-height:1.7">
+            • <code>${esc(appConfig.settings.prefix)}menu</code> — lista comandos<br/>
+            • <code>${esc(appConfig.settings.prefix)}figurinha [texto]</code> — envie ou responda a uma foto<br/>
+            • <code>${esc(appConfig.settings.prefix)}f</code> — figurinha de foto<br/>
+            • <code>${esc(appConfig.settings.prefix)}a</code> — animar vídeo curto<br/>
+            • <code>${esc(appConfig.settings.prefix)}b link</code> — baixar Instagram/TikTok/YouTube<br/>
+            • <code>${esc(appConfig.settings.prefix)}p pesquisa</code> — buscar no Google<br/>
+            • <code>${esc(appConfig.settings.prefix)}fs</code> — figurinha com som nativo<br/>
+            • <code>${esc(appConfig.settings.prefix)}fst texto</code> — som falado + figurinha<br/>
+            • <code>${esc(appConfig.settings.prefix)}animar</code> — vídeo MP4 curto em figurinha animada<br/>
+            • <code>${esc(appConfig.settings.prefix)}baixar https://.../video.mp4</code> — baixa MP4 direto<br/>
+            • <code>${esc(appConfig.settings.prefix)}pesquisar &lt;assunto&gt;</code> — busca na web / Wikipédia
+          </p>
+        </div>
+        <div class="panel">
+          <div class="panel-hd"><h2>Eventos recentes do WhatsApp</h2></div>
+          <div class="term" style="margin:12px"><div class="term-logs" style="height:170px">${renderLogsHtml((waState.recentEvents || []).slice(-10).reverse())}</div></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderBotSettings(){
+  const s = appConfig.settings;
+  document.getElementById('view-bot').innerHTML = `
+    <form class="panel form-pad" onsubmit="saveBotSettings(event)" style="max-width:760px">
+      <div class="row-2">
+        <label class="fld">Nome do bot (Pacote de figurinhas)<input id="setName" value="${esc(s.name)}" maxlength="40" required/></label>
+        <label class="fld">Sua autoria (Criador da figurinha)<input id="setAuthor" value="${esc(s.author)}" maxlength="60" required/></label>
+      </div>
+      <div class="row-2">
+        <label class="fld">Prefixo dos comandos<input id="setPrefix" class="mono" value="${esc(s.prefix)}" maxlength="3" required/></label>
+        <label class="fld">Fuso horário
+          <select id="setZone">
+            ${['America/Sao_Paulo','America/Manaus','America/Recife','Europe/Lisbon','UTC'].map(z => `<option ${s.timezone===z?'selected':''}>${z}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <label class="fld">Mensagem de saudação ({{saudacao}})
+        <textarea id="setGreeting" rows="3" maxlength="500" required>${esc(s.greeting)}</textarea>
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:10px">
+        <button class="btn pri" type="submit">Salvar alterações no PC</button>
+      </div>
+    </form>
+  `;
+}
+
+function onCommandSearch(input){
+  cmdSearch = input.value;
+  const cursor = input.selectionStart;
+  renderCommands();
+  const replacement = document.getElementById('cmdSearchIn');
+  if (replacement) {
+    replacement.focus();
+    if (cursor !== null) replacement.setSelectionRange(cursor, cursor);
+  }
+}
+
+function renderCommands(){
+  const items = (appConfig.commands || []).filter(c => {
+    const matchMod = cmdFilter === 'all' || c.module === cmdFilter;
+    const matchQ = !cmdSearch || (appConfig.settings.prefix + c.name + ' ' + c.description).toLowerCase().includes(cmdSearch.toLowerCase());
+    return matchMod && matchQ;
+  });
+  document.getElementById('view-commands').innerHTML = `
+    <div class="panel">
+      <div class="toolbar">
+        <input id="cmdSearchIn" placeholder="Buscar comando..." value="${esc(cmdSearch)}" oninput="onCommandSearch(this)"/>
+        <select onchange="cmdFilter=this.value;renderCommands()">
+          <option value="all" ${cmdFilter==='all'?'selected':''}>Todos os módulos</option>
+          ${(appConfig.modules || []).map(m => `<option value="${esc(m.id)}" ${cmdFilter===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}
+        </select>
+      </div>
+      <div style="overflow:auto">
+        <table>
+          <thead><tr><th>Comando</th><th>Módulo</th><th>Ativo</th><th style="text-align:right">Ações</th></tr></thead>
+          <tbody>
+            ${items.map(c => {
+              const mod = (appConfig.modules || []).find(m => m.id === c.module);
+              return `<tr>
+                <td><code>${esc(appConfig.settings.prefix + c.name)}</code><div style="font-size:11.5px;color:var(--muted);margin-top:4px">${esc(c.description)}</div></td>
+                <td><span class="tag">${esc(mod ? mod.name : c.module)}</span></td>
+                <td><button class="switch ${c.enabled ? 'on' : ''}" onclick="toggleCmd('${esc(c.id)}')" aria-label="Alternar comando"><span></span></button></td>
+                <td style="text-align:right;white-space:nowrap">
+                  <button class="btn" style="min-height:30px;padding:0 10px" onclick="openCmdModal('${esc(c.id)}')">Editar</button>
+                  <button class="btn danger" style="min-height:30px;padding:0 10px" onclick="deleteCmd('${esc(c.id)}')">Excluir</button>
+                </td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderModules(){
+  document.getElementById('view-modules').innerHTML = `
+    <div class="mod-grid">
+      ${(appConfig.modules || []).map(m => {
+        const cmds = (appConfig.commands || []).filter(c => c.module === m.id);
+        return `<div class="panel mod-card">
+          <h3>${esc(m.name)}</h3>
+          <p>${esc(m.description)}</p>
+          <div class="mod-chips">${cmds.slice(0,5).map(c => `<code>${esc(appConfig.settings.prefix + c.name)}</code>`).join('')}</div>
+          <div class="mod-foot">
+            <span style="font-size:12px;color:${m.enabled ? '#b6ed85' : '#9aa49c'}">${m.enabled ? 'Ativo' : 'Pausado'}</span>
+            <button class="switch ${m.enabled ? 'on' : ''}" onclick="toggleMod('${esc(m.id)}')" aria-label="Alternar módulo"><span></span></button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="note">
+      <strong>Atalhos Bmax 2.0:</strong> <code>${esc(appConfig.settings.prefix)}f</code> figurinha · <code>${esc(appConfig.settings.prefix)}a</code> animar · <code>${esc(appConfig.settings.prefix)}b</code> baixar Reels/TikTok/YouTube · <code>${esc(appConfig.settings.prefix)}p</code> Google · <code>${esc(appConfig.settings.prefix)}fs</code> / <code>${esc(appConfig.settings.prefix)}fst</code> figurinha com som. Autoria: <b>${esc(appConfig.settings.author)}</b>. Mudanças no Painel sincronizam no bot na hora.
+    </div>
+  `;
+}
+
+function renderTerminal(){
+  document.getElementById('view-terminal').innerHTML = `
+    <div class="panel">
+      <div class="panel-hd"><h2>Console de teste e logs ao vivo</h2></div>
+      <div class="term tall">
+        <div class="term-bar"><span>bmax-2.0 ~ local</span><span>ativo</span></div>
+        <div class="term-logs" id="fullTermLogs">${renderLogsHtml(localLogs)}</div>
+        <form class="term-form" onsubmit="sendTest(event, 'fullTestIn')">
+          <input id="fullTestIn" placeholder="Digite um comando para simular, ex: ${esc(appConfig.settings.prefix)}menu"/>
+          <button class="btn pri" type="submit">Executar</button>
+        </form>
+      </div>
+    </div>
+  `;
+  const box = document.getElementById('fullTermLogs');
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+function renderExtensions(){
+  document.getElementById('view-extensions').innerHTML = `
+    <div class="mod-grid">
+      <div class="panel mod-card"><h3>Node.js LTS (20/22+)</h3><p>Único software obrigatório no PC para executar o Bmax 2.0 e abrir esta página HTML.</p><code>node --version</code></div>
+      <div class="panel mod-card"><h3>Bibliotecas inclusas (npm)</h3><p><code>baileys</code>, <code>sharp</code>, <code>node-webpmux</code>, <code>qrcode</code> e <code>qrcode-terminal</code> são instaladas automaticamente pelo <code>npm install</code>.</p><code>npm install</code></div>
+      <div class="panel mod-card"><h3>FFmpeg (para som e vídeo)</h3><p>Necessário apenas para figurinhas animadas (<code>!animar</code>) e efeito sonoro MP3 (<code>!figsom</code>). No Windows, instale com:</p><code>winget install --id Gyan.FFmpeg.Shared --exact</code></div>
+    </div>
+    <div class="note">
+      <strong>Como abrir no PC todos os dias:</strong> dê 2 cliques em <code>INICIAR-WINDOWS.bat</code> (Windows) ou rode <code>bash iniciar.sh</code> (Linux/Mac/Git Bash). A sessão fica salva em <code>sessao-whatsapp/</code> e este painel abre em <code>http://127.0.0.1:3001</code>.
+    </div>
+  `;
+}
+
+async function waAct(action){
+  try {
+    const input = document.getElementById('pairPhoneIn');
+    if (input) pairingPhoneDraft = input.value;
+    const phone = String(pairingPhoneDraft || appConfig.settings.pairingPhone || '').replace(/\D/g, '');
+    if (phone && (phone.length < 10 || phone.length > 15)) {
+      toast('Número incompleto. Digite DDI + DDD + telefone (ex.: 5511999999999).', true);
+      return;
+    }
+    if (action === 'pair' && !phone) {
+      toast('Para gerar código, informe antes seu número com DDI + DDD.', true);
+      return;
+    }
+    const d = await api('/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, phone: phone || undefined }),
+    });
+    waState = d.state;
+    if (phone) appConfig.settings.pairingPhone = phone;
+    updateChrome(); renderCurrent();
+    toast(action === 'connect'
+      ? phone ? 'QR gerado; solicitando também o código para seu número…' : 'QR gerado! Para código, informe seu número.'
+      : action === 'reset' ? 'Sessão limpa; gerando novo QR e código.'
+      : action === 'pair' ? 'Código de 8 caracteres gerado!' : 'Conexão pausada.');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function pairPhone(e){
+  e.preventDefault();
+  await waAct('pair');
+}
+
+async function saveBotSettings(e){
+  e.preventDefault();
+  try {
+    const d = await api('/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: document.getElementById('setName').value,
+        author: document.getElementById('setAuthor').value,
+        prefix: document.getElementById('setPrefix').value,
+        timezone: document.getElementById('setZone').value,
+        greeting: document.getElementById('setGreeting').value,
+      }),
+    });
+    appConfig.settings = d.settings;
+    updateChrome(); renderCurrent();
+    toast('Alterações salvas em config.json!');
+  } catch (err) { toast(err.message, true); }
+}
+
+async function sendTest(e, inputId){
+  e.preventDefault();
+  const el = document.getElementById(inputId);
+  const input = el.value.trim();
+  if (!input) return;
+  try {
+    const d = await api('/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input }) });
+    localLogs = d.logs || localLogs;
+    el.value = '';
+    renderCurrent();
+  } catch (err) { toast(err.message, true); }
+}
+
+function openCmdModal(id){
+  const cmd = id ? (appConfig.commands || []).find(c => c.id === id) : null;
+  document.getElementById('cmdModalTitle').textContent = cmd ? 'Editar comando' : 'Novo comando';
+  document.getElementById('editCmdId').value = cmd ? cmd.id : '';
+  document.getElementById('editCmdName').value = cmd ? cmd.name : '';
+  document.getElementById('editCmdDesc').value = cmd ? cmd.description : '';
+  document.getElementById('editCmdResp').value = cmd ? cmd.response : '';
+  const sel = document.getElementById('editCmdMod');
+  sel.innerHTML = (appConfig.modules || []).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  sel.value = cmd ? cmd.module : 'replies';
+  document.getElementById('cmdModal').classList.add('open');
+}
+function closeCmdModal(){ document.getElementById('cmdModal').classList.remove('open'); }
+function insertVar(v){ const t = document.getElementById('editCmdResp'); t.value += v; t.focus(); }
+
+async function saveCommand(e){
+  e.preventDefault();
+  try {
+    const d = await api('/commands', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'save',
+        command: {
+          id: document.getElementById('editCmdId').value || undefined,
+          name: document.getElementById('editCmdName').value,
+          description: document.getElementById('editCmdDesc').value,
+          response: document.getElementById('editCmdResp').value,
+          module: document.getElementById('editCmdMod').value,
+          enabled: true,
+        },
+      }),
+    });
+    appConfig = d.config;
+    closeCmdModal();
+    updateChrome(); renderCurrent();
+    toast('Comando salvo em config.json!');
+  } catch (err) { toast(err.message, true); }
+}
+
+async function toggleCmd(id){
+  try {
+    const d = await api('/commands', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'toggle', id }) });
+    appConfig = d.config; updateChrome(); renderCurrent(); toast('Status do comando atualizado.');
+  } catch (err) { toast(err.message, true); }
+}
+
+async function deleteCmd(id){
+  if (!confirm('Excluir este comando?')) return;
+  try {
+    const d = await api('/commands', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete', id }) });
+    appConfig = d.config; updateChrome(); renderCurrent(); toast('Comando excluído.');
+  } catch (err) { toast(err.message, true); }
+}
+
+async function toggleMod(id){
+  try {
+    const d = await api('/modules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+    appConfig = d.config; updateChrome(); renderCurrent(); toast('Módulo atualizado em config.json!');
+  } catch (err) { toast(err.message, true); }
+}
+
+setTimeout(() => { void syncAll(); startLiveSync(); }, 0);
+</script>
+<script src="/panel-extra.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+'use client';
+import { useState, useRef, useEffect } from 'react';
+import { SquareTerminal, Maximize2, CornerDownLeft, ChevronRight, Eraser, Radio, Info } from 'lucide-react';
+import { activeCommands, type Workspace, type Mutate } from '@/lib/model';
+export function TerminalPanel({ w, mutate, busy, full = false, expand }: { w: Workspace; mutate: Mutate; busy: boolean; full?: boolean; expand?: () => void }) {
+  const [input, setInput] = useState(''), [cutoff, setCutoff] = useState('');
+  const stream = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const logs = full ? w.logs.slice(cutoff ? w.logs.findIndex(l => l.id === cutoff) + 1 : 0) : w.logs.slice(-4);
+  useEffect(() => { if (stream.current) stream.current.scrollTop = stream.current.scrollHeight; }, [w.logs, cutoff]);
+  async function send(text: string) { if (!text.trim() || busy) return; if (await mutate({ type: 'test', input: text.trim() })) setInput(''); inputRef.current?.focus(); }
+  return <div className={full ? 'terminal-page' : ''}><section className={`panel terminal-panel ${full ? 'full' : ''}`}>
+    <div className="panel-heading"><h2><SquareTerminal size={17}/>Terminal do sistema</h2><div className="panel-actions"><span className="live-indicator"><i className="status-dot"/>Ao vivo</span>{!full ? <button className="icon-button expand-button" onClick={expand} aria-label="Expandir terminal" title="Expandir terminal"><Maximize2 size={14}/></button> : <button className="icon-button" onClick={() => setCutoff(w.logs.at(-1)?.id ?? '')} aria-label="Limpar visualização" title="Limpar visualização (mantém o histórico)"><Eraser size={16}/></button>}</div></div>
+    <div className="terminal-content"><div className="terminal-path"><span className="traffic-lights"><i/><i/><i/></span><span>bmax-2.0 <b>~</b> workspace</span><span className="terminal-shell">console</span></div>
+    <div className="log-stream" ref={stream} role="log" aria-label="Eventos do motor local" aria-live="polite">{logs.length === 0 && <p className="empty-log">Visualização limpa. Digite um comando para continuar.</p>}{logs.map(l => <div className={`log-line log-${l.level}`} key={l.id}><time>{new Intl.DateTimeFormat('pt-BR', { timeZone: w.settings.timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(l.at))}</time><span className="log-level">{l.level}</span><span className="log-text" title={full ? undefined : l.text}>{l.text}</span></div>)}</div>
+    <form className="terminal-input" onSubmit={e => { e.preventDefault(); void send(input); }}><ChevronRight size={17}/><input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} maxLength={500} aria-label="Mensagem de teste" autoComplete="off" spellCheck={false} placeholder={`Digite um comando, ex: ${w.settings.prefix}ping`}/><button type="submit" disabled={!input.trim() || busy} aria-label="Executar comando" title="Executar comando"><CornerDownLeft size={14}/></button></form></div>
+  </section>{full && <><div className="terminal-presets"><span>Testar comando</span>{activeCommands(w).slice(0, 8).map(c => <button key={c.id} className="code-chip" disabled={busy} onClick={() => void send(w.settings.prefix + c.name)}>{w.settings.prefix}{c.name}</button>)}</div><div className="note"><Info size={17}/><div><strong>Ambiente de testes local</strong><p>O terminal usa as configurações salvas do bot. Nenhuma mensagem é enviada ao WhatsApp, e comandos do sistema operacional não são executados.</p></div></div><div className="terminal-meta"><Radio size={13}/>{w.logs.length} eventos no histórico <span>·</span> Fuso: {w.settings.timezone}</div></>}</div>;
+}
