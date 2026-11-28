@@ -1,54 +1,81 @@
-# Bmax 2.0 — Painel local do WhatsApp Web
+# Bmax 2.0 — Bot WhatsApp Web via QR Code (PC)
 
-Bot independente para PC, com conexão por QR Code ou código de pareamento, comandos de figurinhas e som, pesquisa, IA opcional e painel HTML local. Criado por Andrey; não copia código proprietário do Aleatory MD.
+Autoria configurada nas figurinhas e comandos: **Andrey**
 
-## Rodar no Windows
+Este pacote conecta direto ao seu WhatsApp escaneando o **QR Code** (Aparelhos conectados do WhatsApp Web), **sem precisar de conta Meta Developer, sem tokens, sem webhook e sem arquivo .env obrigatório**.
 
-1. Instale Node.js LTS (22 ou superior, recomendado) em https://nodejs.org/pt/download.
-2. Baixe o ZIP no painel Bmax 2.0 e **extraia** a pasta `bmax-2.0`. Não execute arquivos dentro do ZIP fechado.
-3. Dê dois cliques em `INICIAR-WINDOWS.bat` dentro da pasta extraída. Na primeira execução, ele roda `npm install` automaticamente.
-4. Abra `http://127.0.0.1:3001` no próprio PC. O QR aparecerá na página e no terminal.
-5. No celular: WhatsApp → **Aparelhos conectados** → **Conectar um aparelho** e escaneie o QR.
+## 1. Como ligar no PC (jeito mais prático)
 
-### Se não conseguir escanear o QR
+### No Windows (2 cliques)
+1. Instale o **Node.js LTS** (versão 20 ou 22+) em https://nodejs.org/pt/download (só precisa instalar uma vez).
+2. Extraia esta pasta do ZIP em qualquer lugar do seu PC (ex.: Área de Trabalho ou Documentos).
+3. Dê **dois cliques em `INICIAR-WINDOWS.bat`**:
+   - Na primeira vez, ele instala os pacotes automaticamente (`npm install`).
+   - Em seguida, abre `http://127.0.0.1:3001` no seu navegador com o **QR Code nítido** (e também mostra no terminal).
+ 4. No celular, abra o **WhatsApp → Aparelhos conectados → Conectar um aparelho** e aponte a câmera para o QR Code!
+ 
+ **Se não conseguir ler o QR:** na mesma página, informe seu número completo com DDI + DDD (ex.: 5511999999999) e clique em **Gerar QR + código**. Quando o WhatsApp devolver o código de 8 caracteres, ele aparecerá abaixo do QR e no terminal. No celular escolha **Conectar com número** e digite o código. O número fica no seu `config.json` local; ao reiniciar o bot, o código será solicitado automaticamente junto ao novo QR. Sem número, o WhatsApp não fornece um código e somente o QR pode ser exibido.
+ 
+ Pronto! A sessão fica salva na pasta `sessao-whatsapp`. Nas próximas vezes que você abrir o `INICIAR-WINDOWS.bat`, ele reconecta sozinho sem pedir o QR Code de novo.
 
-Na mesma página HTML, preencha o telefone **com DDI + DDD + número** (por exemplo, `5511999999999`) e clique em **Gerar QR + código**. O bot pede ao WhatsApp um código de oito caracteres, mostrado na página e no terminal. No celular, escolha **Conectar com número** e digite o código. O telefone fica salvo em `config.json` somente no computador e, nos próximos inícios, o bot pede QR e código automaticamente. **Sem número não é possível gerar código; o QR continua disponível.** Se o código expirar, clique em **Renovar código**. A sessão conectada fica na pasta `sessao-whatsapp/`; mantenha-a privada.
+### No Linux, macOS ou Termux
+```bash
+sh iniciar.sh
+```
+Abra `http://127.0.0.1:3001` no navegador ou escaneie o QR Code impresso no terminal.
 
-## Rodar no Linux/macOS/Termux
+## 2. Inteligência Artificial integrada
 
-Extraia o ZIP, abra o terminal na pasta `bmax-2.0` e execute `bash iniciar.sh`. O bot imprime o QR no terminal e disponibiliza a página `http://127.0.0.1:3001`. Informe o número na página se também quiser o código de pareamento.
+O bot **entende linguagem natural** — não precisa decorar comandos. Basta escrever normalmente:
 
-## Comandos principais
+- "faz figurinha dessa foto" → cria a figurinha
+- "figurinha com som desse vídeo" → figurinha animada com áudio
+- "figurinha falando: bom dia galera" → figurinha com **voz humanizada**
+- "anima esse vídeo" → figurinha animada
+- "baixa esse reel https://instagram.com/reel/..." → download
+- "o que é buraco negro?" → pesquisa com resumo da IA
+- "me explica juros compostos" → resposta da IA
 
-- `!f` — figurinha de foto.
-- `!fs` — figurinha com som nativo a partir de vídeo curto/foto.
-- `!fst texto` — figurinha com voz falada do texto.
-- `!a` — figurinha animada de vídeo curto.
-- `!b link` — baixa vídeo público de Instagram/TikTok/YouTube ou link MP4 direto, conforme disponibilidade e permissões.
-- `!p pergunta` — pesquisa e envia fontes.
-- `!ia pergunta` — responde com IA (motor local e busca; API OpenAI opcional).
-- `!menu`, `!ajuda`, `!sobre`, `!ping`, `!hora`, `!data`, `!ola` e `!contato`.
+### Voz humanizada do `!fst`
+O texto passa por um tratamento antes de virar áudio: abreviações são expandidas (vc → você, blz → beleza),
+números e horários são lidos naturalmente, emojis são removidos e micro-pausas de respiração são inseridas.
+Depois o áudio recebe um filtro de estúdio (timbre, presença, compressão e loudness) para **não soar robótico**.
 
-Você pode configurar nome, autoria, comandos, módulos, voz e encaminhamento para canais pelo painel HTML no PC. Alterações locais são lidas pelo bot sem reinstalar pacotes.
+Preset ativo: **natural** · Humanização: **ligada**
 
-## Novidades 2.2 — atualização ao vivo, IA grátis, jogos e rank
+### Canais com encaminhamento automático
+- **Canal de Figurinhas** → `https://whatsapp.com/channel/0029VaTestChannelXYZ` (ativo)
 
-- **Atualização ao vivo:** no painel `http://127.0.0.1:3001` → **🔄 Atualizações**. Cole como fonte o link `https://SEU-PAINEL/api/update` (aparece no botão *Exportar* do Painel Studio) ou o seu GitHub (`https://github.com/andreiby1245-del/meurepositoriob`, pasta `src/bot`). O bot verifica a cada 3 minutos, baixa só os arquivos alterados (conferidos por hash), faz backup em `.backup/ultimo` e reinicia **sem fechar a janela** e sem pedir QR. Se a nova versão falhar, a anterior volta sozinha. `config.json`, `sessao-whatsapp/` e `dados/` nunca são substituídos.
-- **Figurinhas que falam:** `!fs`/`!fst` com foto → a IA identifica o que há na imagem e inventa uma fala divertida (a voz muda conforme o humor). Nenhum texto é escrito na figurinha; `!fst texto` sem foto gera uma carinha animada falando.
-- **IA gratuita:** Gemini (aistudio.google.com/apikey) → Groq (console.groq.com/keys) → OpenAI → Pollinations (sem chave) → motor local. Limite diário por usuário (padrão 25, 0 = ilimitado) com contador, alerta quando restam 3 e aviso ao atingir; `!limite` mostra o saldo.
-- **Jogos e rank:** `!jogo`, `!quiz`, `!adivinha`, `!embaralha` (facil/medio/dificil), `!desistir`, `!rank` (grupo), `!rank geral`, `!pontos`. Figurinha +5, som/voz +8, animada +7, download +6, jogos +10/+20/+40 (+25% por rapidez).
-- **Intervalos inteligentes:** tempo mínimo por comando e por pessoa (ajustável em **🏆 Rank & Jogos**), aviso de espera enviado uma única vez e trava de um pedido de mídia por vez.
+Quando alguém de um **grupo** cria uma figurinha com som (`!fs` ou `!fst`),
+o bot responde no grupo **e encaminha automaticamente** para cada canal ativo, com o crédito de quem criou.
 
-## Programas necessários
+## 3. Comandos rápidos
 
-- **Node.js + npm:** obrigatório para executar o bot.
-- **FFmpeg:** necessário para `!fs`, `!fst` e `!a`; Windows: `winget install --id Gyan.FFmpeg.Shared --exact`.
-- **yt-dlp:** para `!b` com plataformas; Windows: `winget install yt-dlp.yt-dlp`.
-- **Extensões de navegador ou VS Code:** nenhuma obrigatória.
-- **PostgreSQL:** necessário somente se você também hospedar o painel Next.js; o bot exportado e seu painel HTML local não precisam dele.
+- `!menu` e `!ajuda` — lista todos os comandos ativos.
+- `!f` — figurinha de foto (envie com legenda ou responda a uma foto).
+- `!fs` — figurinha com som nativo (vídeo curto até 10s ou foto).
+- `!fst texto` — figurinha com voz humanizada a partir do texto.
+- `!a` — animar vídeo MP4 curto (até 10s / 15 MB) + áudio do trecho.
+- `!b link` — baixar Instagram Reels, TikTok e YouTube/Shorts (requer yt-dlp no PC).
+- `!p pesquisa` — pesquisa inteligente com resumo da IA e fontes.
+- `!ia pergunta` — conversa direta com a inteligência artificial.
+- `!ping`, `!hora`, `!data`, `!ola`, `!sobre` e `!contato`.
 
-A conexão Baileys usa um cliente não oficial do WhatsApp Web. Use moderadamente e não faça disparos em massa. O código de pareamento é gerado pelo WhatsApp para o número informado: não há como fabricar um código válido sem número ou sem conexão à rede.
+Todas as figurinhas saem com o pacote **Bmax 2.0** e autoria **Andrey**.
 
-## Testes
+## 3. O que instalar no PC (extensões e programas)
 
-`npx playwright test tests/engine.spec.ts tests/media.spec.ts tests/search.spec.ts tests/download.spec.ts tests/wa-client.spec.ts --workers=1` valida comandos, mídias, busca e pareamento sem usar uma conta real. `node tests/whatsapp-smoke.mjs` valida o ZIP e as rotas do painel em execução.
+- **Node.js LTS (Obrigatório)**: https://nodejs.org/pt/download — já traz o `npm`.
+- **FFmpeg (Recomendado para som e figurinhas animadas)**:
+  - No Windows, abra o PowerShell ou CMD e rode:
+    `winget install --id Gyan.FFmpeg.Shared --exact`
+  - No Ubuntu/Debian: `sudo apt update && sudo apt install -y ffmpeg`
+  - No macOS: `brew install ffmpeg`
+  - Sem o FFmpeg, comandos de texto, pesquisa, download de MP4 e figurinhas estáticas (`!figurinha`) já funcionam normalmente!
+- **Extensões de VS Code ou navegador**: **Nenhuma é necessária!** (VS Code e Prettier são opcionais, apenas se quiser editar `config.json` ou o código).
+
+## 4. Boas práticas e avisos importantes
+
+- **Conexão WhatsApp Web (Baileys)**: funciona como um Aparelho Conectado do WhatsApp Web. Como não é a API empresarial da Meta, use de forma pessoal/moderada e **não faça disparos automáticos em massa (spam)** para evitar bloqueios no número pelo WhatsApp.
+- **Privacidade**: nunca compartilhe a pasta `sessao-whatsapp` com terceiros — ela guarda as chaves do seu aparelho conectado. Para trocar de número, clique em **Trocar número** em `http://127.0.0.1:3001` ou apague a pasta `sessao-whatsapp`.
+- **Projeto independente**: código autoral gerado pelo BotForge Studio, sem reutilizar arquivos proprietários do Aleatory MD.

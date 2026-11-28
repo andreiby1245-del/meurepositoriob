@@ -1,0 +1,275 @@
+{
+  "settings": {
+    "name": "Bmax 2.0",
+    "author": "Andrey",
+    "prefix": "!",
+    "greeting": "Olá! Sou o Bmax 2.0. Envie !menu para começar.",
+    "timezone": "America/Sao_Paulo",
+    "aiEnabled": true,
+    "aiNaturalLanguage": true,
+    "aiAutoSearch": true,
+    "voicePreset": "bright",
+    "voiceHumanized": true,
+    "aiDailyLimit": 25,
+    "commandsOnly": true,
+    "primaryGroupJid": "120363413798618201@g.us",
+    "updateAutoCheck": false,
+    "updateAutoApply": false
+  },
+  "commands": [
+    {
+      "id": "menu",
+      "name": "menu",
+      "module": "core",
+      "enabled": true,
+      "response": "Comandos de {{bot}}:\n{{comandos}}",
+      "description": "Lista todos os comandos disponíveis."
+    },
+    {
+      "id": "ajuda",
+      "name": "ajuda",
+      "module": "core",
+      "enabled": true,
+      "response": "Olá! Envie {{prefixo}}menu para ver meus comandos. Use o prefixo {{prefixo}} antes de cada comando.",
+      "description": "Mostra como conversar com o bot."
+    },
+    {
+      "id": "sobre",
+      "name": "sobre",
+      "module": "core",
+      "enabled": true,
+      "response": "Eu sou {{bot}}, um bot criado por {{autor}}. Feito para rodar na sua máquina.",
+      "description": "Apresenta o bot e sua autoria."
+    },
+    {
+      "id": "ping",
+      "name": "ping",
+      "module": "utilities",
+      "enabled": true,
+      "response": "Pong! O motor de {{bot}} está online.",
+      "description": "Verifica se o motor está respondendo."
+    },
+    {
+      "id": "hora",
+      "name": "hora",
+      "module": "utilities",
+      "enabled": true,
+      "response": "Agora são {{hora}}.",
+      "description": "Consulta a hora no fuso configurado."
+    },
+    {
+      "id": "data",
+      "name": "data",
+      "module": "utilities",
+      "enabled": true,
+      "response": "Hoje é {{data}}.",
+      "description": "Exibe a data de hoje."
+    },
+    {
+      "id": "ola",
+      "name": "ola",
+      "module": "replies",
+      "enabled": true,
+      "response": "{{saudacao}}",
+      "description": "Envia uma saudação personalizada."
+    },
+    {
+      "id": "contato",
+      "name": "contato",
+      "module": "replies",
+      "enabled": true,
+      "response": "O responsável por {{bot}} é {{autor}}.",
+      "description": "Identifica o responsável pelo bot."
+    },
+    {
+      "id": "f",
+      "name": "f",
+      "module": "multimedia",
+      "enabled": true,
+      "response": "Envie uma foto com a legenda {{prefixo}}f [texto] ou responda a uma foto existente na conversa.",
+      "description": "Cria figurinha WebP com autoria a partir de foto enviada ou respondida."
+    },
+    {
+      "id": "fs",
+      "name": "fs",
+      "module": "multimedia",
+      "enabled": true,
+      "response": "Encaminhe ou envie um vídeo curto de até 10s (ou foto) e mande {{prefixo}}fs na legenda, respondendo ou logo depois.",
+      "description": "Transforma vídeo curto (até 10s) ou foto encaminhada em figurinha com som nativo do WhatsApp."
+    },
+    {
+      "id": "a",
+      "name": "a",
+      "module": "multimedia",
+      "enabled": true,
+      "response": "Envie, encaminhe ou responda a um vídeo MP4 curto com {{prefixo}}a (requer FFmpeg no PC).",
+      "description": "Transforma um vídeo MP4 curto (até 10s) em figurinha animada + som."
+    },
+    {
+      "id": "b",
+      "name": "b",
+      "module": "download",
+      "enabled": true,
+      "response": "Use {{prefixo}}b com o link do Reels/TikTok/Shorts. Requer yt-dlp instalado no PC.",
+      "description": "Baixa vídeos de Instagram Reels, TikTok e YouTube/Shorts (ou link .mp4)."
+    },
+    {
+      "id": "p",
+      "name": "p",
+      "module": "search",
+      "enabled": true,
+      "response": "Use {{prefixo}}p sua dúvida. Busca estilo Google com resultados da web e notícias.",
+      "description": "Pesquisa no Google (web + notícias) e devolve resumos com links."
+    },
+    {
+      "id": "fst",
+      "name": "fst",
+      "module": "multimedia",
+      "enabled": true,
+      "response": "Escreva {{prefixo}}fst seguido do texto (ex: {{prefixo}}fst Bom dia galera!).",
+      "description": "Gera figurinha com som nativo falado a partir do texto escrito."
+    },
+    {
+      "id": "ia",
+      "name": "ia",
+      "module": "ai",
+      "enabled": true,
+      "response": "Use {{prefixo}}ia seguido da sua pergunta. Também funciona escrevendo naturalmente, sem comando.",
+      "description": "Conversa com a inteligência artificial do bot (perguntas livres)."
+    },
+    {
+      "id": "rank",
+      "name": "rank",
+      "description": "Mostra o ranking de pontos (figurinhas, downloads e jogos).",
+      "response": "Use {{prefixo}}rank no grupo ou {{prefixo}}rank geral.",
+      "module": "games",
+      "enabled": true
+    },
+    {
+      "id": "pontos",
+      "name": "pontos",
+      "description": "Mostra seus pontos e posição no rank.",
+      "response": "Use {{prefixo}}pontos para ver seu saldo.",
+      "module": "games",
+      "enabled": true
+    },
+    {
+      "id": "jogo",
+      "name": "jogo",
+      "description": "Lista os jogos com dificuldade (fácil, médio, difícil).",
+      "response": "Use {{prefixo}}jogo para ver os jogos.",
+      "module": "games",
+      "enabled": true
+    },
+    {
+      "id": "quiz",
+      "name": "quiz",
+      "description": "Quiz de matemática contra o tempo: {{prefixo}}quiz facil|medio|dificil.",
+      "response": "Use {{prefixo}}quiz facil, medio ou dificil.",
+      "module": "games",
+      "enabled": true
+    },
+    {
+      "id": "adivinha",
+      "name": "adivinha",
+      "description": "Adivinhe o número secreto: {{prefixo}}adivinha facil|medio|dificil.",
+      "response": "Use {{prefixo}}adivinha facil, medio ou dificil.",
+      "module": "games",
+      "enabled": true
+    },
+    {
+      "id": "embaralha",
+      "name": "embaralha",
+      "description": "Desembaralhe a palavra: {{prefixo}}embaralha facil|medio|dificil.",
+      "response": "Use {{prefixo}}embaralha facil, medio ou dificil.",
+      "module": "games",
+      "enabled": true
+    },
+    {
+      "id": "desistir",
+      "name": "desistir",
+      "description": "Encerra o jogo em andamento na conversa.",
+      "response": "Nenhum jogo ativo.",
+      "module": "games",
+      "enabled": true
+    },
+    {
+      "id": "limite",
+      "name": "limite",
+      "description": "Mostra quantos usos de IA você ainda tem hoje.",
+      "response": "Use {{prefixo}}limite para ver seus usos de IA.",
+      "module": "ai",
+      "enabled": true
+    }
+  ],
+  "modules": [
+    {
+      "id": "core",
+      "name": "Núcleo do bot",
+      "enabled": true,
+      "description": "Menu de comandos, ajuda e apresentação do seu bot."
+    },
+    {
+      "id": "utilities",
+      "name": "Utilitários",
+      "enabled": true,
+      "description": "Ferramentas de data, hora e diagnóstico do motor."
+    },
+    {
+      "id": "replies",
+      "name": "Respostas rápidas",
+      "enabled": true,
+      "description": "Saudações e mensagens personalizadas por você."
+    },
+    {
+      "id": "multimedia",
+      "name": "Figurinhas e mídia",
+      "enabled": true,
+      "description": "Crie figurinhas personalizadas e animadas a partir de suas fotos e vídeos."
+    },
+    {
+      "id": "download",
+      "name": "Downloads de vídeo",
+      "enabled": true,
+      "description": "Baixe MP4s públicos por links diretos e HTTPS."
+    },
+    {
+      "id": "search",
+      "name": "Pesquisa na web",
+      "enabled": true,
+      "description": "Responda às perguntas com resultados e links das fontes."
+    },
+    {
+      "id": "ai",
+      "name": "Inteligência artificial",
+      "enabled": true,
+      "description": "!ia e linguagem natural — entende o que o usuário quer e responde."
+    },
+    {
+      "id": "games",
+      "name": "Jogos & Rank",
+      "description": "!jogo, !quiz, !adivinha, !embaralha e !rank com pontos internos.",
+      "enabled": true
+    }
+  ],
+  "channels": [
+    {
+      "id": "8be8c3c9-0c13-4c2c-aa96-f88485e1d23a",
+      "label": "Canal de Figurinhas",
+      "target": "https://whatsapp.com/channel/0029VaTestChannelXYZ",
+      "type": "invite",
+      "jid": null,
+      "code": "0029VaTestChannelXYZ",
+      "enabled": true,
+      "forwardSoundStickers": true,
+      "forwardStickers": false,
+      "forwardVideos": false,
+      "onlyFromGroups": true,
+      "credit": true,
+      "createdAt": "2026-11-27T22:09:56.584Z",
+      "resolvedJid": null,
+      "lastForwardAt": null,
+      "forwardCount": 0
+    }
+  ]
+}
