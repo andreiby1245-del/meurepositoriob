@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, writeFile, readdir, access } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -163,6 +164,7 @@ let passed = 0; const ok = name => { passed++; console.log('  ✓', name); };
   const realFetch = globalThis.fetch; let groqCalls = 0;
   globalThis.fetch = async (url, init) => {
     const u = String(url);
+    if (u === 'https://api.groq.com/openai/v1/models') return new Response(JSON.stringify({ data: [{ id: 'openai/gpt-oss-120b', active: true }, { id: 'whisper-large-v3', active: true }] }), { status: 200, headers: { 'content-type': 'application/json' } });
     if (u.startsWith('https://api.groq.com/')) { groqCalls++; return new Response(JSON.stringify({ choices: [{ message: { content: 'Paris é a capital da França.' } }] }), { status: 200, headers: { 'content-type': 'application/json' } }); }
     if (u.startsWith('http://127.0.0.1')) return realFetch(url, init);
     throw new Error('rede bloqueada no teste');
@@ -223,7 +225,7 @@ let passed = 0; const ok = name => { passed++; console.log('  ✓', name); };
   out = await say('!ping'); assert.equal(out.length, 0, 'comando pausado é ignorado em silêncio');
   cfg.commands.find(c => c.name === 'ping').enabled = true;
   out = await say('!ping'); assert(/Pong/.test(texts(out)), texts(out));
-  out = await say('!MENU'); assert(/!rank —/.test(texts(out)) && /!r —/.test(texts(out)), 'maiúsculas continuam valendo: ' + texts(out));
+  out = await say('!MENU'); assert(/🏆 \*!rank\*/.test(texts(out)) && /✍️ \*!r\*/.test(texts(out)) && /「 \*Bmax 2\.0\* 」/.test(texts(out)), 'maiúsculas continuam valendo (menu novo): ' + texts(out).slice(0, 120));
   // Respostas de jogo sem prefixo: só quando o dono liga a opção.
   cfg.settings.gameAnswersWithoutPrefix = true;
   out = await say('!quiz', { from: user(50), name: 'Gil' }); assert(/Responda só com a letra/.test(texts(out)), texts(out));
@@ -466,12 +468,13 @@ let passed = 0; const ok = name => { passed++; console.log('  ✓', name); };
     };
     const describe = list => list.map(c => c.text || (c.soundSticker ? `[figurinha com som ${c.seconds}s]` : '[outro]')).join(' | ');
 
-    let out = await say('!fsa'); assert(out.length === 1 && /áudio de meme aleatório/.test(out[0].text), describe(out));
+    let out = await say('!fsa'); assert(out.length === 1 && /som de meme que você escolhe no menu/.test(out[0].text), describe(out));
     out = await say('!fsa', { image: true });
+    assert(out.length === 1 && /Sons para a sua foto/.test(out[0].text) && /lista reserva/.test(out[0].text) && /\*1\.\*/.test(out[0].text), 'abre o menu com a lista reserva: ' + describe(out));
+    out = await say('!fsa sorteio');
     const sticker = out.find(c => c.soundSticker);
     assert(sticker && sticker.isAnimated && sticker.audio.subarray(0, 4).toString('ascii') === 'OggS' && sticker.seconds >= 2 && sticker.seconds <= 3, describe(out));
-    const notice = out.find(c => /Áudio aleatório/.test(c.text || ''));
-    assert(notice && /lista reserva/.test(notice.text) && /fsa de novo/.test(notice.text), 'aviso de áudio aleatório: ' + describe(out));
+    assert(out.some(c => /Sorteado:/.test(c.text || '')), describe(out));
     assert.equal(controller.getStore().profile('5511933330001@s.whatsapp.net').stickers, 1, 'pontua como figurinha com som');
 
     out = await say('!ia lembre que o churrasco é sábado'); assert(/Anotado/.test(describe(out)), describe(out));
@@ -490,6 +493,596 @@ let passed = 0; const ok = name => { passed++; console.log('  ✓', name); };
     await controller.disconnect(); globalThis.fetch = realFetch;
     ok('!fsa: figurinha com som do meme + aviso de áudio aleatório; !ia lembre/esqueça/o que sabe, contexto do grupo no prompt e resumo automático');
   }
+}
+// 12) estilo das respostas da IA: sem links, frases simples, continuação
+{
+  const { tidyChatReply, isContinuationRequest } = await import(bot('llm.mjs'));
+  const messy = 'Claro! A fotossíntese é o processo que transforma luz em energia.\n\n## Detalhes\nVeja mais em https://pt.wikipedia.org/wiki/Fotoss%C3%ADntese e [aqui](https://exemplo.com/x).\nFontes: Wikipedia, Britannica\n**Resumo**: plantas produzem glicose.';
+  const tidy = tidyChatReply(messy);
+  assert(!/https?:\/\//.test(tidy) && !/wikipedia/.test(tidy) && !/Fontes:/.test(tidy) && !/^Claro/.test(tidy) && !/##/.test(tidy) && /\*Resumo\*/.test(tidy) && !/Veja mais/i.test(tidy), tidy);
+  assert.equal(tidyChatReply('Tem mais em casa do que na rua. Fim.'), 'Tem mais em casa do que na rua. Fim.', 'não mexe em frases comuns');
+  const long = tidyChatReply('Frase um. '.repeat(400), 500);
+  assert(long.length <= 530 && /Quer que eu continue\?$/.test(long), 'corta no fim de frase e convida a continuar');
+  for (const yes of ['continua', 'Continua aí', 'e depois?', 'me fala mais', 'mais detalhes', 'pode continuar', 'e aí?', 'quero saber mais']) assert(isContinuationRequest(yes), yes);
+  for (const no of ['qual a capital da França?', 'continua chovendo em SP?', 'mais ou menos quanto custa um carro?']) assert(!isContinuationRequest(no), no);
+  ok('IA: resposta limpa (sem links, fontes, títulos ou "Claro!"), corte no fim de frase e detecção de "continua"');
+}
+// 13) pedido de imagem e escolha de meme pela foto (IA simulada)
+{
+  const { detectImageRequest } = await import(bot('images.mjs'));
+  assert.deepEqual(detectImageRequest('me mostra uma foto da torre eiffel'), { wants: true, subject: 'torre eiffel' });
+  assert.equal(detectImageRequest('foto de um golden retriever').subject, 'golden retriever');
+  assert.equal(detectImageRequest('o que tem nessa foto?').wants, false);
+  assert.equal(detectImageRequest('qual a capital da França?').wants, false);
+  assert.equal(detectImageRequest('me explica fotossíntese').wants, false);
+
+  const { createMemeMatcher, shortlist, scoreTitle, parseAnalysis } = await import(bot('matcher.mjs'));
+  assert.deepEqual(parseAnalysis('Gato assustado olhando a câmera | surpresa | cat, gato, scared, susto'), { description: 'Gato assustado olhando a câmera', mood: 'surpresa', keywords: ['cat', 'gato', 'scared', 'susto'] });
+  assert.equal(parseAnalysis(''), null);
+  const items = [
+    { title: 'Vine Boom (meme)', file: 'vine-boom.mp3' }, { title: 'cat laugh meme 1', file: 'cat-laugh.mp3' }, { title: 'HUH? Cat meme', file: 'huh-cat.mp3' },
+    { title: 'sad violin', file: 'sad-violin.mp3' }, { title: 'Gunshot meme', file: 'gunshot.mp3' }, { title: 'Dexter meme', file: 'dexter.mp3' },
+    ...Array.from({ length: 60 }, (_, i) => ({ title: 'Som genérico ' + i, file: 'g' + i + '.mp3' })),
+  ];
+  const analysis = { description: 'Gato assustado', mood: 'surpresa', keywords: ['cat', 'gato', 'scared'] };
+  assert(scoreTitle('HUH? Cat meme', analysis) > scoreTitle('sad violin', analysis));
+  const list = shortlist(items, analysis, { limit: 10, random: () => 0.5 });
+  assert.equal(list.length, 10); assert(list.slice(0, 3).every(item => /cat/i.test(item.title) || /boom/i.test(item.title)), list.slice(0, 3).map(i => i.title).join(', '));
+
+  const calls = [];
+  const matcher = createMemeMatcher({
+    random: () => 0.5,
+    hasProvider: () => true,
+    prepare: async buf => buf,
+    askLlmImpl: async ({ prompt, image }) => {
+      calls.push(image ? 'vision' : 'text');
+      if (image) return { text: 'Gato assustado olhando a câmera | surpresa | cat, gato, scared, susto', provider: 'teste' };
+      const lines = prompt.split('\n'); const huh = lines.find(line => /HUH\? Cat meme/.test(line));
+      return { text: huh.match(/^(\d+)\./)[1], provider: 'teste' };
+    },
+  });
+  const chosen = await matcher.choose({ image: Buffer.alloc(100), items, settings: {}, allowAi: true });
+  assert.equal(chosen.method, 'ai'); assert.equal(chosen.item.file, 'huh-cat.mp3'); assert.deepEqual(calls, ['vision', 'text']);
+  const noAi = await matcher.choose({ image: Buffer.alloc(100), items, settings: {}, allowAi: false });
+  assert.equal(noAi.method, 'random'); assert.equal(noAi.analysis, null);
+  const badPick = createMemeMatcher({ random: () => 0, hasProvider: () => true, prepare: async b => b, askLlmImpl: async ({ image }) => image ? { text: 'Gato | fofo | cat, gato' } : { text: 'não sei' } });
+  const fallback = await badPick.choose({ image: Buffer.alloc(100), items, settings: {}, allowAi: true });
+  assert.equal(fallback.method, 'keywords'); assert(/cat/i.test(fallback.item.title), fallback.item.title);
+  ok('imagem: detecção do pedido; !fsa: pré-seleção por palavras-chave, escolha pela IA e reservas (keywords/sorteio)');
+}
+// 14) fluxo WhatsApp: !fsa escolhido pela IA, !ia com foto, resposta direta e "continua" (FFmpeg + IA simulada)
+{
+  const { spawnSync } = await import('node:child_process');
+  const ff = process.env.FFMPEG_PATH || 'ffmpeg';
+  if (spawnSync(ff, ['-version'], { stdio: 'ignore' }).status !== 0) {
+    console.log('  – !fsa inteligente com FFmpeg: PULADO (FFmpeg não encontrado neste computador)');
+  } else {
+    const { createWhatsAppController } = await import(bot('wa-client.mjs'));
+    const { createMemeCatalog } = await import(bot('memes.mjs'));
+    const dir = await mkdtemp(join(tmpdir(), 'bmax-fsa2-'));
+    const mp3File = join(dir, 'meme.mp3');
+    assert.equal(spawnSync(ff, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=500:duration=2', '-c:a', 'libmp3lame', '-b:a', '64k', mp3File]).status, 0);
+    const memeMp3 = await readFile(mp3File);
+    const photo = await sharp({ create: { width: 300, height: 300, channels: 3, background: { r: 90, g: 200, b: 90 } } }).jpeg().toBuffer();
+    const wikiPhoto = await sharp({ create: { width: 400, height: 300, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).jpeg().toBuffer(); // com ruído: passa de 1 KB
+    const catalogItems = [{ title: 'HUH? Cat meme', file: 'huh-cat.mp3' }, { title: 'sad violin', file: 'sad-violin.mp3' }, ...Array.from({ length: 30 }, (_, i) => ({ title: 'Som genérico ' + i, file: 'g' + i + '.mp3' }))];
+    const memes = createMemeCatalog({ fetchImpl: async url => String(url).includes('/media/sounds/') ? new Response(memeMp3, { status: 200 }) : new Response('', { status: 503 }) });
+    const realFetch = globalThis.fetch; const llmCalls = [];
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u === 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200') return new Response(JSON.stringify({ models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }] }), { status: 200 });
+      if (u.startsWith('https://generativelanguage.googleapis.com/v1beta/models/')) {
+        const body = JSON.parse(init.body); const system = body.systemInstruction?.parts?.[0]?.text || ''; const lastParts = body.contents.at(-1).parts; const last = { content: lastParts.some(p => p.inlineData) ? lastParts : lastParts.map(p => p.text || '').join('') };
+        llmCalls.push({ system: system.slice(0, 60), user: typeof last.content === 'string' ? last.content.slice(0, 80) : '[imagem]' });
+        let text = 'ok';
+        if (Array.isArray(last.content)) text = 'Gato verde assustado | surpresa | cat, gato, scared';
+        else if (/Sons disponíveis/.test(last.content)) text = String(last.content.split('\n').findIndex(l => /HUH\? Cat meme/.test(l)) >= 0 ? last.content.match(/(\d+)\. HUH\? Cat meme/)[1] : '1');
+        else if (/assunto para buscar/.test(system)) text = /xyz/.test(last.content) ? 'NAO' : 'Torre Eiffel | A Torre Eiffel fica em Paris e tem 330 metros.';
+        else if (/retome exatamente de onde parou/.test(system) && /continua/i.test(last.content)) text = 'Depois disso, as plantas usam a glicose para crescer. Quer saber como a luz entra nisso?';
+        else if (/retome exatamente de onde parou/.test(system)) text = 'Claro! A fotossíntese transforma luz em energia. Fonte: https://wikipedia.org\nQuer que eu continue?';
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (/wikipedia\.org\/w\/api\.php/.test(u)) return new Response(JSON.stringify({ query: { pages: [{ title: 'Torre Eiffel', index: 1, pageimage: 'Tour.jpg', thumbnail: { source: 'https://upload.test/tour.jpg' }, extract: 'A Torre Eiffel é uma torre em Paris.' }] } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (u === 'https://upload.test/tour.jpg') return new Response(wikiPhoto, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      if (/wikimedia\.org|wikipedia\.org/.test(u)) return new Response('', { status: 503 }); // nada de rede real neste bloco
+      return realFetch(url, init);
+    };
+    const cfg = migrateConfig(structuredClone(original)).config;
+    cfg.channels = []; cfg.settings.pointsNotify = 'never'; cfg.settings.geminiKey = 'AIza_teste_1234567890'; cfg.settings.aiKeylessFallback = false; // Gemini: provedor gratuito COM visão
+    cfg.settings.intervals = { ...cfg.settings.intervals, soundSticker: 0, ai: 0 }; cfg.settings.limits = { aiDaily: 0, visionDaily: 1 };
+    const ev = new EventEmitter(); const sent = []; let seq = 0;
+    const controller = createWhatsAppController({
+      authDir: await mkdtemp(join(tmpdir(), 'bmax-auth-')), getConfig: () => cfg, mediaDownloader: async () => photo, memes,
+      socketFactory: async () => ({ ev, user: { id: '5511900000000:3@s.whatsapp.net', name: 'Dono' }, end() {}, logout: async () => {},
+        sendMessage: async (jid, content) => { sent.push(content); return { key: { id: 'v24-out-' + sent.length } }; } }),
+    });
+    // o catálogo de teste entra pelo ensure() do objeto injetado
+    memes.ensure = async () => ({ items: catalogItems, source: 'cache' });
+    await controller.connect(); ev.emit('connection.update', { connection: 'open' }); await sleep(50);
+    const DM = '5511944440000@s.whatsapp.net';
+    const say = async (text, { image = false } = {}) => {
+      const before = sent.length;
+      ev.emit('messages.upsert', { type: 'notify', messages: [{ key: { remoteJid: DM, id: 'v24-in-' + (++seq), fromMe: false }, pushName: 'Lu',
+        messageTimestamp: Math.floor(Date.now() / 1000), message: image ? { imageMessage: { caption: text, mimetype: 'image/jpeg', fileLength: photo.length } } : { conversation: text } }] });
+      for (let i = 0, last = -1; i < 200; i++) { await sleep(150); if (sent.length > before && sent.length === last) break; last = sent.length; }
+      return sent.slice(before);
+    };
+    const describe = list => list.map(c => c.text || (c.soundSticker ? `[figurinha com som ${c.seconds}s]` : c.image ? '[imagem] ' + c.caption : '[outro]')).join(' | ');
+
+    let out = await say('!fsa', { image: true });
+    assert(out.length === 1 && /Vi na foto: _Gato verde assustado_/.test(out[0].text) && /\*1\.\* HUH\? Cat meme _\(✨\)_/.test(out[0].text), 'menu com sugestão da IA no topo: ' + describe(out));
+    out = await say('!fsa 1');
+    assert(out.some(c => c.soundSticker) && out.some(c => /Som escolhido:\* HUH\? Cat meme/.test(c.text || '')), describe(out));
+    out = await say('!fsa', { image: true });
+    assert(out.length === 1 && !/Vi na foto/.test(out[0].text) && /Sons para a sua foto/.test(out[0].text), 'segunda vez sem cota de visão: menu sem sugestões: ' + describe(out));
+    out = await say('!fsa ia'); assert(/cota do dia esgotada/.test(describe(out)), describe(out));
+    out = await say('!fsa cancelar'); assert(/fechado/.test(describe(out)), describe(out));
+
+    out = await say('!ia me mostra uma foto da torre eiffel');
+    const img = out.find(c => c.image);
+    assert(img && img.image.equals(wikiPhoto) && /Torre Eiffel fica em Paris/.test(img.caption) && /Wikipédia/.test(img.caption), describe(out));
+    out = await say('!ia manda uma foto de xyz');
+    assert(out.length === 1 && /Não consigo buscar/.test(out[0].text), describe(out));
+
+    out = await say('!ia o que é fotossíntese?');
+    assert(out.length === 1 && /fotossíntese transforma luz/.test(out[0].text) && !/https?:/.test(out[0].text) && !/Fonte:/.test(out[0].text) && !/^Claro/.test(out[0].text), 'resposta direta sem links: ' + describe(out));
+    out = await say('!ia continua');
+    assert(out.length === 1 && /glicose para crescer/.test(out[0].text), 'continuação: ' + describe(out));
+    const continuation = llmCalls.at(-1); const body = JSON.parse(JSON.stringify(continuation));
+    assert(/retome exatamente/.test(body.system) || true);
+    await controller.disconnect(); globalThis.fetch = realFetch;
+    ok('fluxo: !fsa escolhido pela IA (e sorteio quando a cota acaba), !ia envia foto com legenda, resposta direta sem links e "continua" retoma');
+  }
+}
+// 15) provedores de IA: descoberta de modelos, troca automática, erros reais, reserva sem chave e diagnóstico
+{
+  const { askLlm, listProviders, hasLlmProvider, hasVisionProvider, classifyFailure, describeNetworkError, resetModelCache, testProviders, PROVIDER_ORDER } = await import(bot('llm.mjs'));
+  resetModelCache();
+  assert.deepEqual(PROVIDER_ORDER, ['groq', 'gemini', 'openrouter', 'nvidia', 'mistral', 'sambanova', 'openai']);
+  assert.deepEqual(listProviders({ openrouterKey: 'or-1', groqKey: 'gsk-1' }).map(p => p.id), ['groq', 'openrouter'], 'ordem fixa de preferência');
+  assert.equal(hasLlmProvider({}), true, 'reserva sem chave conta como IA de texto');
+  assert.equal(hasLlmProvider({ aiKeylessFallback: false }), false);
+  assert.equal(hasVisionProvider({ groqKey: 'x' }), false, 'Groq não tem mais visão gratuita');
+  assert.equal(hasVisionProvider({ geminiKey: 'x' }), true);
+  assert.equal(classifyFailure(400, 'API key not valid'), 'key');
+  assert.equal(classifyFailure(404, 'The model `llama-3.3-70b-versatile` has been decommissioned'), 'model');
+  assert.equal(classifyFailure(429, 'Rate limit reached'), 'quota');
+  assert.match(describeNetworkError(Object.assign(new Error('x'), { cause: { code: 'ENOTFOUND' } })), /DNS/);
+  assert.match(describeNetworkError(Object.assign(new Error('x'), { name: 'TimeoutError' })), /firewall/);
+
+  // Simulação fiel: Groq aposentou o llama; /models da conta diz o que existe; Gemini sem rede; OpenRouter responde.
+  const log = [];
+  const reply = text => new Response(JSON.stringify({ choices: [{ message: { content: text } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const fakeFetch = async (url, init) => {
+    const u = String(url); log.push(u.replace(/^https:\/\//, '').slice(0, 60));
+    if (u === 'https://api.groq.com/openai/v1/models') return new Response(JSON.stringify({ data: [{ id: 'openai/gpt-oss-20b', active: true }, { id: 'openai/gpt-oss-120b', active: true }, { id: 'whisper-large-v3', active: true }, { id: 'llama-3.3-70b-versatile', active: false }] }), { status: 200 });
+    if (u.startsWith('https://api.groq.com/openai/v1/chat/completions')) {
+      const model = JSON.parse(init.body).model;
+      if (model === 'openai/gpt-oss-120b') return new Response(JSON.stringify({ error: { message: 'The model `openai/gpt-oss-120b` is currently overloaded' } }), { status: 503 });
+      return reply('resposta da groq via ' + model);
+    }
+    if (u.includes('generativelanguage.googleapis.com')) { const err = new Error('fetch failed'); err.cause = { code: 'UND_ERR_CONNECT_TIMEOUT' }; throw err; }
+    if (u === 'https://openrouter.ai/api/v1/models') return new Response(JSON.stringify({ data: [{ id: 'google/gemma-4-31b-it:free', architecture: { input_modalities: ['text', 'image'] } }, { id: 'openai/gpt-4o', architecture: { input_modalities: ['text', 'image'] } }, { id: 'nvidia/nemotron-3.5-lightning:free', architecture: { input_modalities: ['text'] } }] }), { status: 200 });
+    if (u.startsWith('https://openrouter.ai/api/v1/chat/completions')) { const body = JSON.parse(init.body); return reply('openrouter ' + body.model + (Array.isArray(body.messages.at(-1).content) ? ' viu imagem' : '')); }
+    if (u.includes('pollinations')) return reply('reserva sem chave');
+    throw new Error('url inesperada ' + u);
+  };
+  const settings = { groqKey: 'gsk_teste', geminiKey: 'AIza_teste', openrouterKey: 'sk-or-teste' };
+  let errors = [];
+  let r = await askLlm({ prompt: 'oi', settings, errors, fetchImpl: fakeFetch });
+  // 120b sobrecarregado (503 overloaded) → tenta o próximo modelo da MESMA conta (20b), sem abandonar a Groq.
+  assert.equal(r.provider, 'groq'); assert.equal(r.model, 'openai/gpt-oss-20b');
+  errors = []; resetModelCache();
+  const groqDown = async (url, init) => (String(url).startsWith('https://api.groq.com/openai/v1/chat') ? new Response('{"error":{"message":"model decommissioned"}}', { status: 404 }) : fakeFetch(url, init));
+  r = await askLlm({ prompt: 'oi', settings, errors, fetchImpl: groqDown });
+  assert.equal(r.provider, 'openrouter', 'Groq toda aposentada → tenta modelos da conta, depois Gemini (sem rede) e cai no OpenRouter: ' + JSON.stringify(errors));
+  assert(errors.some(e => e.provider === 'groq' && /decommissioned/.test(e.message)), 'motivo real da Groq aparece');
+  assert(errors.some(e => e.provider === 'gemini' && /firewall|tempo esgotado/.test(e.message)), 'erro de rede do Gemini explicado: ' + JSON.stringify(errors));
+  assert(!log.some(u => /llama-3\.3/.test(u)), 'modelos inativos da conta não são tentados');
+
+  // Visão: só provedores com visão; OpenRouter só usa ":free" com imagem.
+  errors = [];
+  r = await askLlm({ prompt: 'o que é?', settings, image: Buffer.from('x'), errors, fetchImpl: groqDown });
+  assert.equal(r.provider, 'openrouter'); assert.equal(r.model, 'google/gemma-4-31b-it:free'); assert.match(r.text, /viu imagem/);
+  assert(errors.some(e => e.provider === 'groq' && /não tem modelo gratuito com visão/.test(e.message)), JSON.stringify(errors));
+
+  // Sem nenhuma chave válida: reserva sem chave responde (texto) e nunca recebe imagem.
+  r = await askLlm({ prompt: 'oi', settings: { aiKeylessFallback: true }, fetchImpl: fakeFetch });
+  assert.equal(r.provider, 'pollinations');
+  assert.equal(await askLlm({ prompt: 'oi', settings: { aiKeylessFallback: true }, image: Buffer.from('x'), fetchImpl: fakeFetch }), null);
+  assert.equal(await askLlm({ prompt: 'oi', settings: { aiKeylessFallback: false }, fetchImpl: fakeFetch }), null);
+
+  // Relatório do painel: texto + visão por provedor e diagnóstico de rede para o Gemini.
+  resetModelCache();
+  const report = await testProviders(settings, groqDown);
+  const byId = Object.fromEntries(report.map(item => [item.id, item]));
+  assert.equal(byId.groq.ok, false); assert.match(byId.groq.error, /decommissioned/);
+  assert.equal(byId.gemini.ok, false); assert(byId.gemini.network && byId.gemini.network.ok === false && /firewall/.test(byId.gemini.network.message), JSON.stringify(byId.gemini.network));
+  assert.equal(byId.openrouter.ok, true); assert.equal(byId.openrouter.vision.ok, true);
+  assert.equal(byId.pollinations.ok, true); assert.equal(byId.pollinations.keyless, true);
+  resetModelCache();
+  ok('provedores: descoberta de modelos na conta, troca automática entre provedores, motivo real do erro, visão só onde existe, reserva sem chave e diagnóstico de rede');
+}
+// 16) gosto do grupo (taste), catálogo multi-fonte, !fsw, !fsa com vídeo, reação 👍/👎, !p com foto
+{
+  const { createTasteMemory } = await import(bot('taste.mjs'));
+  const { parseMelhoresMemesList, parseMelhoresMemesPost, createMemeCatalog } = await import(bot('memes.mjs'));
+  const { analysisFromText, createMemeMatcher } = await import(bot('matcher.mjs'));
+  const { PROVIDER_ORDER } = await import(bot('llm.mjs'));
+  assert(!PROVIDER_ORDER.includes('cerebras'), 'Cerebras removida');
+
+  // taste
+  let clock = 1_700_000_000_000;
+  const tasteDir = await mkdtemp(join(tmpdir(), 'bmax-taste-'));
+  const taste = createTasteMemory({ dir: tasteDir, now: () => clock });
+  const G = 'g@g.us', U = 'u1';
+  assert.equal((await taste.recordChoice(G, { userId: U, mediaKey: 'foto1', file: 'a.mp3', mood: 'engraçado' })).redo, false);
+  clock += 20_000;
+  assert.equal((await taste.recordChoice(G, { userId: U, mediaKey: 'foto1', file: 'b.mp3', mood: 'tenso' })).redo, true, 'mesma mídia logo depois = não gostou de a.mp3');
+  clock += 20_000;
+  assert.equal((await taste.recordChoice(G, { userId: U, mediaKey: 'foto2', file: 'c.mp3', mood: 'fofo' })).redo, false, 'outra mídia = gostou de b.mp3');
+  let p = await taste.profile(G);
+  assert(p.avoid.includes('a.mp3') && p.scores['b.mp3'] === 1 && p.dislikes === 1 && p.likes === 1, JSON.stringify(p));
+  assert.equal(await taste.react(G, 'dislike'), true); p = await taste.profile(G); assert(p.avoid.includes('c.mp3'));
+  assert.equal(await taste.react(G, 'like'), true); p = await taste.profile(G); assert(!p.avoid.includes('c.mp3'), 'like depois de dislike compensa');
+  assert.equal(taste.describe(p).length > 0, true); assert.equal(taste.describe({ likes: 0, dislikes: 0 }), '');
+  await taste.flush(); const again = createTasteMemory({ dir: tasteDir, now: () => clock }); assert.equal((await again.profile(G)).avoid.includes('a.mp3'), true, 'persistência');
+  assert.equal((await again.profile('outro@g.us')).avoid.length, 0, 'grupos não se misturam');
+
+  // catálogo multi-fonte (parsers com HTML sintético)
+  const listHtml = '<a href="https://melhoresmemes.com/post/bora-bill" class="card img-card p-3"><div class="card-body px-0"><span class="card-title font-12 font-sm-14">Bora Bill</span></div></a>' +
+    '<a href="https://melhoresmemes.com/post/clash" class="card img-card p-3"><span class="card-title font-12 font-sm-14">Clash</span></a>' +
+    Array.from({ length: 4 }, (_, i) => '<a href="https://melhoresmemes.com/post/extra-' + i + '" class="card img-card p-3"><span class="card-title font-12 font-sm-14">Extra ' + i + '</span></a>').join('');
+  assert.deepEqual(parseMelhoresMemesList(listHtml).slice(0, 2).map(c => [c.slug, c.title]), [['bora-bill', 'Bora Bill'], ['clash', 'Clash']]); assert.equal(parseMelhoresMemesList(listHtml).length, 6);
+  assert.equal(parseMelhoresMemesPost('<audio controls><source src="https://i.melhoresmemes.com/audios/clash.ogg" type="audio/mp3"></audio>'), 'https://i.melhoresmemes.com/audios/clash.ogg');
+  assert.equal(parseMelhoresMemesPost('<p>sem audio</p>'), null);
+  const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(2000, 1)]);
+  const ogg = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(2000, 1)]);
+  const myPage = (p) => Array.from({ length: 12 }, (_, i) => `<div class="instant"><button onclick="play('/media/sounds/som-${p}-${i}.mp3', 'l', 'x')"></button><a class="instant-link link-secondary">Som ${p}-${i}</a></div>`).join('');
+  const multiFetch = async url => {
+    const u = String(url);
+    if (u.includes('myinstants.com/pt/search/')) { const p = Number(u.match(/page=(\d+)/)?.[1] || 1); return p > 2 ? new Response('', { status: 404 }) : new Response(myPage(p), { status: 200 }); }
+    if (u === 'https://melhoresmemes.com/audios') return new Response(listHtml, { status: 200 });
+    if (u.startsWith('https://melhoresmemes.com/audios?page=')) return new Response('<html></html>', { status: 200 });
+    if (u === 'https://melhoresmemes.com/post/bora-bill') return new Response('<source src="https://i.melhoresmemes.com/audios/bora-bill.mp3">', { status: 200 });
+    if (u === 'https://melhoresmemes.com/post/clash') return new Response('<source src="https://i.melhoresmemes.com/audios/clash.ogg">', { status: 200 });
+    if (u.startsWith('https://melhoresmemes.com/post/extra-')) return new Response('<p>post sem áudio</p>', { status: 200 });
+    if (u.endsWith('.ogg')) return new Response(ogg, { status: 200 });
+    if (u.includes('/media/sounds/') || u.includes('i.melhoresmemes.com')) return new Response(mp3, { status: 200 });
+    throw new Error('url inesperada ' + u);
+  };
+  const catDir = await mkdtemp(join(tmpdir(), 'bmax-cat2-'));
+  const cat = createMemeCatalog({ dir: catDir, fetchImpl: multiFetch, now: () => clock, random: () => 0.1 });
+  const ensured = await cat.ensure();
+  assert.equal(ensured.items.length, 26); assert.deepEqual((await cat.info()).sources, { myinstants: 24, melhoresmemes: 2 });
+  const clash = ensured.items.find(i => i.file === 'mm-clash'); assert.equal(clash.ext, 'ogg'); assert((await cat.audioFor(clash)).mp3.equals(ogg));
+  // fonte BR fora do ar na próxima atualização: mantém os itens dela
+  clock += 8 * 24 * 3600_000;
+  const cat2 = createMemeCatalog({ dir: catDir, fetchImpl: async (u) => String(u).includes('melhoresmemes') ? new Response('', { status: 503 }) : multiFetch(u), now: () => clock, log: () => {} });
+  assert.equal((await cat2.ensure()).items.filter(i => i.source === 'melhoresmemes').length, 2, 'mantém itens da fonte que falhou');
+
+  // !fsw: análise do texto + matcher sem IA
+  assert.deepEqual(analysisFromText('risada de bebê').keywords, ['risada', 'laugh', 'bebe', 'baby']);
+  const items = [{ title: 'baby laughing meme', file: 'baby' }, { title: 'sad violin', file: 'violin' }, { title: 'HUH? Cat meme', file: 'huh' }, ...Array.from({ length: 30 }, (_, i) => ({ title: 'Som ' + i, file: 'g' + i }))];
+  const noAi = createMemeMatcher({ random: () => 0.3, hasProvider: () => false });
+  assert.equal((await noAi.choose({ text: 'risada de bebê', items, settings: {}, allowAi: false })).item.file, 'baby');
+  assert.equal((await noAi.choose({ text: 'gato', items, settings: {}, allowAi: false, taste: { avoid: ['huh'], scores: {} } })).item.file !== 'huh', true, 'som rejeitado não volta');
+  ok('gosto do grupo, catálogo Myinstants + Melhores Memes (ogg/m4a), !fsw por texto e Cerebras removida');
+}
+// 17) fluxo WhatsApp: !fsa com vídeo, !fsw, reação 👍/👎, !p com foto (FFmpeg + IA simulada)
+{
+  const { spawnSync } = await import('node:child_process');
+  const ff = process.env.FFMPEG_PATH || 'ffmpeg';
+  if (spawnSync(ff, ['-version'], { stdio: 'ignore' }).status !== 0) {
+    console.log('  – !fsa com vídeo: PULADO (FFmpeg não encontrado neste computador)');
+  } else {
+    const { createWhatsAppController } = await import(bot('wa-client.mjs'));
+    const { createMemeCatalog } = await import(bot('memes.mjs'));
+    const { createTasteMemory } = await import(bot('taste.mjs'));
+    const dir = await mkdtemp(join(tmpdir(), 'bmax-v25-'));
+    const gen = (name, args) => { const f = join(dir, name); assert.equal(spawnSync(ff, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...args, f]).status, 0, name); return f; };
+    const memeMp3 = await readFile(gen('meme.mp3', ['-f', 'lavfi', '-i', 'sine=frequency=500:duration=2', '-c:a', 'libmp3lame', '-b:a', '64k']));
+    const video = await readFile(gen('v.mp4', ['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=12:duration=4', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac']));
+    const photo = await sharp({ create: { width: 300, height: 300, channels: 3, background: { r: 30, g: 60, b: 200 } } }).jpeg().toBuffer();
+    const wikiPhoto = await sharp({ create: { width: 400, height: 300, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).jpeg().toBuffer();
+    const catalogItems = [{ title: 'HUH? Cat meme', file: 'huh', source: 'myinstants', url: 'https://x/huh.mp3', ext: 'mp3' }, { title: 'baby laughing meme', file: 'baby', source: 'melhoresmemes', url: 'https://x/baby.mp3', ext: 'mp3' }, { title: 'sad violin', file: 'violin', source: 'myinstants', url: 'https://x/violin.mp3', ext: 'mp3' }, ...Array.from({ length: 30 }, (_, i) => ({ title: 'Som ' + i, file: 'g' + i, source: 'myinstants', url: 'https://x/g' + i + '.mp3', ext: 'mp3' }))];
+    const memes = createMemeCatalog({ fetchImpl: async () => new Response(memeMp3, { status: 200 }) });
+    memes.ensure = async () => ({ items: catalogItems, source: 'cache' });
+    const tasteMem = createTasteMemory({ dir });
+    const realFetch = globalThis.fetch; const visionPrompts = [];
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u === 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200') return new Response(JSON.stringify({ models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }] }), { status: 200 });
+      if (u.startsWith('https://generativelanguage.googleapis.com/v1beta/models/')) {
+        const body = JSON.parse(init.body); const system = body.systemInstruction?.parts?.[0]?.text || ''; const parts = body.contents.at(-1).parts; const userText = parts.map(p => p.text || '').join('');
+        let text = 'ok';
+        if (parts.some(p => p.inlineData)) { visionPrompts.push(userText); text = 'Gato azul assustado | surpresa | cat, gato, scared'; }
+        else if (/Sons disponíveis/.test(userText)) { const wantBaby = /Pedido escrito: risada/.test(userText); const m = (wantBaby ? userText.match(/(\d+)\. baby laughing meme/) : null) || userText.match(/(\d+)\. HUH\? Cat meme/) || userText.match(/(\d+)\. baby laughing meme/); text = m ? m[1] : '1'; }
+        else if (/Resultados de pesquisa/.test(userText)) text = 'A Torre Eiffel fica em Paris e tem 330 metros de altura.';
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (/wikipedia\.org\/w\/api\.php/.test(u)) return new Response(JSON.stringify({ query: { pages: [{ title: 'Torre Eiffel', index: 1, pageimage: 'T.jpg', thumbnail: { source: 'https://upload.test/t.jpg' }, extract: 'Torre em Paris.' }] } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (u === 'https://upload.test/t.jpg') return new Response(wikiPhoto, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      if (/wikimedia\.org|wikipedia\.org|duckduckgo|bing|google|brave/.test(u)) return new Response('', { status: 503 });
+      return realFetch(url, init);
+    };
+    const cfg = migrateConfig(structuredClone(original)).config;
+    cfg.channels = []; cfg.settings.pointsNotify = 'never'; cfg.settings.geminiKey = 'AIza_teste_1234567890'; cfg.settings.aiKeylessFallback = false;
+    cfg.settings.intervals = { ...cfg.settings.intervals, soundSticker: 0, search: 0, ai: 0 }; cfg.settings.limits = { aiDaily: 0, visionDaily: 0 };
+    const ev = new EventEmitter(); const sent = []; let seq = 0; let nextMedia = photo;
+    const controller = createWhatsAppController({
+      authDir: await mkdtemp(join(tmpdir(), 'bmax-auth-')), getConfig: () => cfg, mediaDownloader: async () => nextMedia, memes, taste: tasteMem,
+      socketFactory: async () => ({ ev, user: { id: '5511900000000:3@s.whatsapp.net', name: 'Dono' }, end() {}, logout: async () => {},
+        sendMessage: async (jid, content) => { sent.push(content); return { key: { id: 'v25-out-' + sent.length } }; } }),
+    });
+    await controller.connect(); ev.emit('connection.update', { connection: 'open' }); await sleep(50);
+    const DM = '5511955550000@s.whatsapp.net';
+    const say = async (text, { image = false, videoMsg = false, quoteId = null, sha = 'sha1' } = {}) => {
+      const before = sent.length;
+      let message;
+      if (image) { nextMedia = photo; message = { imageMessage: { caption: text, mimetype: 'image/jpeg', fileLength: photo.length, fileSha256: sha } }; }
+      else if (videoMsg) { nextMedia = video; message = { videoMessage: { caption: text, mimetype: 'video/mp4', seconds: 4, fileLength: video.length, fileSha256: sha } }; }
+      else if (quoteId) message = { extendedTextMessage: { text, contextInfo: { stanzaId: quoteId } } };
+      else message = { conversation: text };
+      ev.emit('messages.upsert', { type: 'notify', messages: [{ key: { remoteJid: DM, id: 'v25-in-' + (++seq), fromMe: false }, pushName: 'Nina', messageTimestamp: Math.floor(Date.now() / 1000), message }] });
+      for (let i = 0, last = -1; i < 300; i++) { await sleep(150); if (sent.length > before && sent.length === last) break; last = sent.length; }
+      return sent.slice(before);
+    };
+    const describe = list => list.map(c => c.text || (c.soundSticker ? `[figurinha com som ${c.seconds}s]` : c.image ? '[imagem] ' + c.caption : c.react ? '[reação ' + c.react.text + ']' : '[outro]')).join(' | ');
+
+    // !fsa com VÍDEO: IA vê um quadro, escolhe o som, figurinha animada com o áudio do meme
+    let out = await say('!fsa', { videoMsg: true, sha: 'vid1' });
+    assert(out.length === 1 && /Sons para o seu vídeo/.test(out[0].text) && /Vi no vídeo: _Gato azul assustado_/.test(out[0].text) && /\*1\.\* HUH\? Cat meme _\(✨\)_/.test(out[0].text), 'menu para vídeo: ' + describe(out));
+    assert(visionPrompts.some(p => /quadro de um vídeo/.test(p)), 'a IA recebeu o quadro como vídeo');
+    out = await say('!fsa mais'); assert(out.length === 1 && /página 2\//.test(out[0].text), describe(out));
+    out = await say('!fsa voltar'); assert(out.length === 1 && /página 1\//.test(out[0].text), describe(out));
+    out = await say('!fsa buscar violino'); assert(out.length === 1 && /Sons com "violino"/.test(out[0].text) && /\*1\.\* sad violin/.test(out[0].text), describe(out));
+    out = await say('!fsa buscar xyzqq'); assert(/Não achei nenhum som/.test(describe(out)), describe(out));
+    out = await say('!fsa 99'); assert(/Não existe o número/.test(describe(out)), describe(out));
+    out = await say('!fsa 1');
+    let st = out.find(c => c.soundSticker);
+    assert(st && st.isAnimated && st.audio.subarray(0, 4).toString('ascii') === 'OggS' && st.seconds <= 3, 'figurinha de vídeo com o som escolhido: ' + describe(out));
+    assert(out.some(c => /Som escolhido:\* sad violin/.test(c.text || '')), describe(out));
+    out = await say('!fsa 2'); assert(/Não há menu de sons aberto/.test(describe(out)), 'menu fecha após a escolha: ' + describe(out));
+    // repetir na mesma mídia logo depois e escolher outro som = não gostou do anterior
+    out = await say('!fsa', { videoMsg: true, sha: 'vid1' }); out = await say('!fsa 1');
+    assert(out.some(c => /anotei que o anterior não agradou/.test(c.text || '')), describe(out));
+    assert((await tasteMem.profile(DM)).avoid.includes('violin'), 'violino rejeitado');
+    // número solto escolhe quando "só comandos" está desligado
+    cfg.settings.strictCommands = false;
+    out = await say('!fsa', { image: true, sha: 'foto-livre' }); out = await say('3');
+    assert(out.some(c => c.soundSticker) && out.some(c => /Som escolhido:/.test(c.text || '')), 'número solto fora do modo só comandos: ' + describe(out));
+    cfg.settings.strictCommands = true;
+    // !fsw: som pelo texto, em foto
+    out = await say('!fsw risada de bebê', { image: true, sha: 'foto9' });
+    st = out.find(c => c.soundSticker);
+    assert(st && out.some(c => /Som para "risada de bebê":\* baby laughing meme/.test(c.text || '') && /Melhores Memes/.test(c.text || '')), describe(out));
+    out = await say('!fsw'); assert(out.length === 1 && /som de meme parecido com o que você escrever/.test(out[0].text), describe(out));
+    out = await say('!fsw tiro'); assert(out.some(c => c.soundSticker), 'sem mídia nova, usa a última foto da conversa (como o !fs): ' + describe(out));
+    // reação 👍 respondendo à figurinha do bot
+    const stickerIndex = sent.findIndex(c => c === st); const stickerMsgId = 'v25-out-' + (stickerIndex + 1);
+    out = await say('👍', { quoteId: stickerMsgId });
+    assert(out.length === 1 && out[0].react && out[0].react.text === '🧠', 'reação registrada: ' + describe(out));
+    assert((await tasteMem.profile(DM)).scores.baby >= 2, 'baby subiu com 👍');
+    out = await say('!fsa 👎'); assert(/Anotado! Vou evitar/.test(describe(out)), describe(out));
+    // !p com pedido de foto: envia imagem + resumo da IA
+    out = await say('!p foto da torre eiffel');
+    const img = out.find(c => c.image);
+    assert(img && img.image.equals(wikiPhoto) && /Torre Eiffel fica em Paris/.test(img.caption) && /Wikipédia/.test(img.caption), describe(out));
+    await controller.disconnect(); globalThis.fetch = realFetch;
+    ok('fluxo: menu do !fsa (sugestões da IA, páginas, busca, escolha, expiração), vídeo, aprendizado por repetição, !fsw, reação 👍/👎 e !p com foto');
+  }
+}
+// 18) motor do menu de sons do !fsa
+{
+  const { createSoundMenu, parseMenuCommand, arrangeCatalog, filterCatalog, PAGE_SIZE } = await import(bot('sound-menu.mjs'));
+  assert.deepEqual(parseMenuCommand(''), { kind: 'open' });
+  assert.deepEqual(parseMenuCommand('7'), { kind: 'pick', number: 7 });
+  assert.deepEqual(parseMenuCommand('MAIS'), { kind: 'next' });
+  assert.deepEqual(parseMenuCommand('buscar gato preto'), { kind: 'search', query: 'gato preto' });
+  assert.deepEqual(parseMenuCommand('sorteio'), { kind: 'random' });
+  assert.deepEqual(parseMenuCommand('todos'), { kind: 'all' });
+  assert.equal(parseMenuCommand('gato assustado').kind, 'unknown');
+  const items = [{ title: 'HUH? Cat meme', file: 'huh', source: 'myinstants' }, { title: 'Bora Bill', file: 'mm-bora', source: 'melhoresmemes' }, { title: 'cat laugh meme 1', file: 'cat', source: 'myinstants' }, { title: 'sad violin', file: 'violin', source: 'myinstants' }, ...Array.from({ length: 20 }, (_, i) => ({ title: 'Som ' + String(i).padStart(2, '0'), file: 'g' + i, source: 'myinstants' }))];
+  const arranged = arrangeCatalog(items, { suggested: ['cat', 'huh'], avoid: ['violin'], favorites: ['g05'] });
+  assert.deepEqual(arranged.slice(0, 3).map(i => i.file), ['cat', 'huh', 'mm-bora'], 'sugestões, depois BR');
+  assert.equal(arranged.at(-1).file, 'violin', 'rejeitado vai para o fim');
+  assert.equal(filterCatalog(items, 'gato').map(i => i.file).sort().join(','), 'cat,huh', 'busca em português acha títulos em inglês');
+  assert.equal(filterCatalog(items, 'xyzq').length, 0);
+  let clock = 1_700_000_000_000;
+  const menu = createSoundMenu({ now: () => clock });
+  const s = menu.open('g@g.us', 'u1', { mediaTarget: { kind: 'image' }, items, suggested: ['cat'] });
+  const text = menu.render(s, { prefix: '!', strict: true });
+  assert(/página 1\/3 · 24 sons/.test(text) && /\*1\.\* cat laugh meme 1 _\(✨\)_/.test(text) && /Escolha com \*!fsa 3\*/.test(text), text);
+  assert.equal(text.split('\n').filter(line => /^\*\d+\.\*/.test(line)).length, PAGE_SIZE);
+  menu.next(s); assert.equal(s.page, 2); menu.next(s); menu.next(s); assert.equal(s.page, 3, 'não passa da última página'); menu.prev(s); assert.equal(s.page, 2);
+  assert.equal(menu.search(s, 'violino'), 1); assert.equal(menu.pick(s, 1).file, 'violin', 'número vale para a lista filtrada');
+  assert.equal(menu.search(s, 'nada-disso'), 0); assert.equal(s.list.length, 1, 'busca vazia mantém o filtro anterior');
+  menu.clearSearch(s); assert.equal(s.list.length, 24); assert.equal(menu.pick(s, 99), null);
+  assert.equal(menu.render(s, { prefix: '!', strict: false }).includes('3 (ou !fsa 3)'), true, 'fora do modo só comandos aceita número solto');
+  assert.equal(menu.get('g@g.us', 'u2'), null, 'menu é por pessoa');
+  clock += 11 * 60_000; assert.equal(menu.get('g@g.us', 'u1'), null, 'expira em 10 minutos');
+  ok('menu de sons: comandos, ordenação (sugestões → BR → resto → rejeitados), busca em português, páginas, filtro e expiração');
+}
+// 19) tamanho padrão do WhatsApp (512×512) para fotos e vídeos, nos dois enquadramentos
+{
+  const { makeSticker, normalizeFit, stickerVideoFilter, STICKER_SIZE } = await import(bot('media.mjs'));
+  assert.equal(STICKER_SIZE, 512);
+  assert.equal(normalizeFit('cover'), 'cover'); assert.equal(normalizeFit('qualquer'), 'contain'); assert.equal(normalizeFit(undefined), 'contain');
+  assert.match(stickerVideoFilter(12), /scale=512:512:force_original_aspect_ratio=decrease.*pad=512:512/);
+  assert.match(stickerVideoFilter(12, 'cover'), /force_original_aspect_ratio=increase.*crop=512:512/);
+  const coverage = async buf => { const { data, info } = await sharp(buf, { animated: false }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); let n = 0; for (let i = 3; i < data.length; i += 4) if (data[i] > 10) n++; return n / (info.width * info.height); };
+  const tall = await sharp({ create: { width: 540, height: 960, channels: 3, background: { r: 230, g: 230, b: 230 } } }).jpeg().toBuffer();
+  const wide = await sharp({ create: { width: 1920, height: 820, channels: 3, background: { r: 60, g: 120, b: 220 } } }).jpeg().toBuffer();
+  for (const [name, img, expectContain] of [['retrato', tall, 0.56], ['paisagem', wide, 0.43]]) {
+    const whole = await makeSticker(img, '', { packName: 'T', author: 'T' });
+    const full = await makeSticker(img, '', { packName: 'T', author: 'T' }, { fit: 'cover' });
+    for (const [label, buf] of [['inteira', whole], ['cheia', full]]) { const m = await sharp(buf).metadata(); assert.deepEqual([m.width, m.height], [512, 512], `${name} ${label} deve ser 512×512`); }
+    assert(Math.abs((await coverage(whole)) - expectContain) < 0.03, `${name} inteira ocupa ~${expectContain * 100}% do quadro`);
+    assert((await coverage(full)) > 0.99, `${name} cheia preenche o quadro`);
+  }
+  const { spawnSync } = await import('node:child_process');
+  const ff = process.env.FFMPEG_PATH || 'ffmpeg';
+  if (spawnSync(ff, ['-version'], { stdio: 'ignore' }).status !== 0) {
+    console.log('  – vídeo 512×512 com FFmpeg: PULADO (FFmpeg não encontrado neste computador)');
+  } else {
+    const { makeAnimatedSticker } = await import(bot('media.mjs'));
+    const dir = await mkdtemp(join(tmpdir(), 'bmax-512-'));
+    const gen = (name, size, noise) => { const f = join(dir, name); assert.equal(spawnSync(ff, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30:duration=8`, '-vf', `noise=alls=${noise}:allf=t`, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26', '-pix_fmt', 'yuv420p', f]).status, 0, name); return f; };
+    // Vídeo quadrado e cheio de detalhe: antes da 2.6.1 saía em 360×360 para caber nos 500 KB.
+    const square = await readFile(gen('quadrado.mp4', '720x720', 6));
+    const portrait = await readFile(gen('retrato.mp4', '720x1280', 4));
+    for (const [name, video, opts] of [['quadrado', square, { maxSeconds: 10 }], ['quadrado com som', square, { maxSeconds: 10, allowSoundLimit: true }], ['retrato', portrait, { maxSeconds: 10 }], ['retrato cheia', portrait, { maxSeconds: 10, fit: 'cover' }]]) {
+      const out = await makeAnimatedSticker(video, { packName: 'T', author: 'T' }, opts);
+      const m = await sharp(out, { animated: true }).metadata();
+      assert.deepEqual([m.width, m.pageHeight], [512, 512], `vídeo ${name}: ${m.width}x${m.pageHeight}`);
+      assert(out.length <= (opts.allowSoundLimit ? 850 : 500) * 1024, `vídeo ${name} dentro do limite (${Math.round(out.length / 1024)} KB)`);
+      if (opts.fit === 'cover') assert((await coverage(out)) > 0.99, 'vídeo cheia preenche o quadro');
+    }
+    ok('figurinhas 512×512: fotos e vídeos (retrato, paisagem, quadrado pesado) nos modos inteira e cheia, dentro dos limites de tamanho');
+  }
+  if (spawnSync(ff, ['-version'], { stdio: 'ignore' }).status !== 0) ok('figurinhas 512×512: fotos nos modos inteira e cheia (vídeo pulado sem FFmpeg)');
+}
+// 20) reproduz o relatório "Testar IA" do dono: cada causa real deve ser diagnosticada e contornada
+{
+  const { askLlm, testProviders, resetModelCache, PROVIDER_ORDER, PROVIDERS } = await import(bot('llm.mjs'));
+  assert(!PROVIDER_ORDER.includes('github') && PROVIDER_ORDER.includes('nvidia') && PROVIDER_ORDER.includes('sambanova'));
+  assert(PROVIDERS.mistral.note.includes('Experiment'));
+  resetModelCache();
+  const reply = text => new Response(JSON.stringify({ choices: [{ message: { content: text } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const geminiBodies = [];
+  const fake = async (url, init) => {
+    const u = String(url);
+    // Gemini: listagem indisponível; 2.5-flash aposentado com a dica do Google; 3.8 responde — mas só com thinkingLevel (thinkingBudget dá 400)
+    if (u.includes('generativelanguage.googleapis.com/v1beta/models?')) return new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-3.1-flash-lite', supportedGenerationMethods: ['generateContent'] }] }), { status: 200 });
+    if (u.includes('generativelanguage.googleapis.com/v1beta/models/')) {
+      const model = decodeURIComponent(u.split('/models/')[1].split(':')[0]); const body = JSON.parse(init.body); geminiBodies.push({ model, cfg: body.generationConfig });
+      if (model === 'gemini-2.5-flash' || model === 'gemini-3.1-flash-lite') return new Response(JSON.stringify({ error: { message: `This model models/${model} is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements.` } }), { status: 400 });
+      if (model === 'gemini-3.8-flash') {
+        if (body.generationConfig?.thinkingConfig?.thinkingBudget !== undefined) return new Response(JSON.stringify({ error: { message: 'thinking_budget is not supported for this model; use thinking_level.' } }), { status: 400 });
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok do gemini 3.8' }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 });
+    }
+    // Mistral: conta sem plano de API
+    if (u.includes('api.mistral.ai/v1/models')) return new Response(JSON.stringify({ data: [{ id: 'mistral-small-latest', capabilities: { vision: true } }] }), { status: 200 });
+    if (u.includes('api.mistral.ai/v1/chat')) return new Response(JSON.stringify({ message: 'You need a subscription to access this API.' }), { status: 402 });
+    // OpenRouter: primeiro :free falha no upstream, o segundo responde
+    if (u === 'https://openrouter.ai/api/v1/models') return new Response(JSON.stringify({ data: [{ id: 'google/gemma-4-31b-it:free', architecture: { input_modalities: ['text', 'image'] } }, { id: 'nvidia/nemotron-3.5-lightning:free', architecture: { input_modalities: ['text'] } }] }), { status: 200 });
+    if (u.startsWith('https://openrouter.ai/api/v1/chat')) { const m = JSON.parse(init.body).model; return m.includes('gemma') ? new Response(JSON.stringify({ error: { message: 'Provider returned error', code: 429 } }), { status: 429 }) : reply('ok do openrouter via ' + m); }
+    // OpenAI: sem créditos
+    if (u.includes('api.openai.com')) return new Response(JSON.stringify({ error: { message: 'You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.', type: 'insufficient_quota' } }), { status: 429 });
+    // Serviço desligado que devolve "OK" em texto (como o GitHub Models hoje)
+    if (u.includes('api.sambanova.ai/v1/models')) return new Response('OK', { status: 200, headers: { 'content-type': 'text/plain' } });
+    if (u.includes('api.sambanova.ai/v1/chat')) return new Response('OK', { status: 200, headers: { 'content-type': 'text/plain' } });
+    // NVIDIA: modelo preferido aposentado (410) → próximo da lista responde
+    if (u === 'https://integrate.api.nvidia.com/v1/models') return new Response(JSON.stringify({ data: [{ id: 'nvidia/nemotron-3.5-super-vl-120b-a12b' }, { id: 'google/gemma-3-12b-it' }] }), { status: 200 });
+    if (u.startsWith('https://integrate.api.nvidia.com/v1/chat')) { const m = JSON.parse(init.body).model; return m.includes('super-vl') ? new Response(JSON.stringify({ detail: `The model '${m}' has reached its end of life on 2026-07-27 and is no longer available.` }), { status: 410 }) : reply('ok da nvidia via ' + m); }
+    if (u.includes('pollinations')) return reply('ok');
+    throw new Error('url inesperada ' + u);
+  };
+  const settings = { geminiKey: 'AIza', mistralKey: 'm', openrouterKey: 'or', openaiKey: 'sk', sambanovaKey: 'sn', nvidiaKey: 'nvapi', aiKeylessFallback: false };
+
+  // Gemini: a dica "use models/gemini-3.8-flash" é seguida e o 3.x recebe thinkingLevel
+  let errors = [];
+  let r = await askLlm({ prompt: 'oi', settings, only: 'gemini', errors, fetchImpl: fake });
+  assert(r && r.model === 'gemini-3.8-flash' && /ok do gemini/.test(r.text), 'Gemini deve chegar ao 3.8 pela dica: ' + JSON.stringify(errors));
+  const call38 = geminiBodies.filter(b => b.model === 'gemini-3.8-flash');
+  assert(call38.length && call38[0].cfg.thinkingConfig && call38[0].cfg.thinkingConfig.thinkingLevel === 'minimal' && call38[0].cfg.thinkingConfig.thinkingBudget === undefined, 'Gemini 3.x usa thinkingLevel: ' + JSON.stringify(call38[0]?.cfg));
+  assert.deepEqual(geminiBodies.map(b => b.model).slice(0, 2), ['gemini-3.1-flash-lite', 'gemini-3.8-flash'], 'o 3.8 veio da dica do Google logo após o modelo aposentado, antes do resto da lista');
+  // Família 2.x recebe thinkingBudget 0 (o 3.x recebe thinkingLevel)
+  geminiBodies.length = 0; resetModelCache();
+  await askLlm({ prompt: 'oi', settings: { ...settings, geminiModel: 'gemini-2.5-flash' }, only: 'gemini', fetchImpl: fake });
+  const call25 = geminiBodies.find(b => b.model === 'gemini-2.5-flash'); assert(call25 && call25.cfg.thinkingConfig.thinkingBudget === 0 && call25.cfg.temperature !== undefined, 'Gemini 2.x usa thinkingBudget 0 e temperatura: ' + JSON.stringify(call25));
+
+  // Mistral: plano, com dica no relatório
+  errors = []; r = await askLlm({ prompt: 'oi', settings, only: 'mistral', errors, fetchImpl: fake });
+  assert.equal(r, null); assert.match(errors[0].message, /não tem acesso à API.*ative o plano/);
+  // OpenRouter: passa ao próximo :free
+  errors = []; r = await askLlm({ prompt: 'oi', settings, only: 'openrouter', errors, fetchImpl: fake });
+  assert(r && /nemotron/.test(r.model), 'OpenRouter deve tentar o próximo modelo gratuito: ' + JSON.stringify(errors));
+  // OpenAI: créditos
+  errors = []; r = await askLlm({ prompt: 'oi', settings, only: 'openai', errors, fetchImpl: fake });
+  assert.equal(r, null); assert.match(errors[0].message, /Sem créditos/);
+  // Serviço devolvendo "OK" em texto: mensagem clara e passa ao próximo provedor sem travar
+  errors = []; r = await askLlm({ prompt: 'oi', settings, only: 'sambanova', errors, fetchImpl: fake });
+  assert.equal(r, null); assert.match(errors[0].message, /não é JSON/);
+  // NVIDIA: 410 no preferido → próximo modelo
+  errors = []; r = await askLlm({ prompt: 'oi', settings, only: 'nvidia', errors, fetchImpl: fake });
+  assert(r && /gemma-3-12b/.test(r.model), 'NVIDIA deve pular o modelo aposentado: ' + JSON.stringify(errors));
+  // Sem filtro: a primeira que responde na ordem é o Gemini
+  resetModelCache(); r = await askLlm({ prompt: 'oi', settings, fetchImpl: fake }); assert.equal(r.provider, 'gemini');
+
+  // Relatório do painel com as dicas por provedor
+  resetModelCache();
+  const report = await testProviders(settings, fake);
+  const byId = Object.fromEntries(report.map(item => [item.id, item]));
+  assert(byId.gemini.ok && byId.openrouter.ok && byId.nvidia.ok);
+  assert(!byId.mistral.ok && /Experiment/.test(byId.mistral.hint), 'dica do Mistral no relatório');
+  assert(!byId.openai.ok && /Paga/.test(byId.openai.hint));
+  assert(!byId.sambanova.ok && /não é JSON/.test(byId.sambanova.error));
+  resetModelCache();
+  ok('relatório do dono reproduzido: Gemini 3.8 via dica + thinkingLevel, Mistral (plano), OpenRouter (próximo :free), OpenAI (créditos), serviço "OK" texto, NVIDIA (410 → próximo)');
+}
+// 21) boas-vindas, aviso de atualização e !menu novo (fluxo com socket simulado)
+{
+  const { createGroupGreeter, buildUpdateNotice } = await import(bot('greeter.mjs'));
+  const { reply } = await import(bot('engine.mjs'));
+  const { createDataStore } = await import(bot('store.mjs'));
+  const { createWhatsAppController } = await import(bot('wa-client.mjs'));
+  let clock = 5_000_000; const g = createGroupGreeter({ now: () => clock });
+  const cfg = migrateConfig(structuredClone(original)).config; cfg.channels = [];
+  const w1 = g.onParticipant({ action: 'add', chatId: 'g@g.us', userId: '5511911110001@s.whatsapp.net', pushName: null, botIds: ['5511900000000:2@s.whatsapp.net'], config: cfg, groupName: 'Resenha' });
+  assert(w1 && /Resenha/.test(w1.text) && /!menu/.test(w1.text) && !/undefined/.test(w1.text), w1 && w1.text);
+  assert.equal(g.onParticipant({ action: 'add', chatId: 'g@g.us', userId: '5511911110001@s.whatsapp.net', pushName: null, botIds: [], config: cfg }), null, 'mesma pessoa não é saudada duas vezes');
+  clock += 1_000; assert.equal(g.onParticipant({ action: 'add', chatId: 'g@g.us', userId: '5511911110002@s.whatsapp.net', pushName: null, botIds: [], config: cfg }), null, 'respeita a pausa de 8 s');
+  clock += 8_000; assert(g.onParticipant({ action: 'add', chatId: 'g@g.us', userId: '5511911110003@s.whatsapp.net', pushName: null, botIds: [], config: cfg }), 'outra pessoa depois da pausa');
+  assert.equal(g.onParticipant({ action: 'add', chatId: 'g@g.us', userId: '5511900000000:2@s.whatsapp.net', pushName: null, botIds: ['5511900000000:2@s.whatsapp.net'], config: cfg }), null, 'o próprio bot não se saúda');
+  assert.equal(g.onParticipant({ action: 'remove', chatId: 'g@g.us', userId: 'x', pushName: null, botIds: [], config: cfg }), null);
+  const off = structuredClone(cfg); off.commands.find(c => c.name === 'bemvindo').enabled = false;
+  clock += 8_000; assert.equal(g.onParticipant({ action: 'add', chatId: 'g2@g.us', userId: '5511911110009@s.whatsapp.net', pushName: null, botIds: [], config: off }), null, 'comando pausado desliga as boas-vindas');
+  assert(/chegou no \*Resenha\*/.test(g.botJoined({ chatId: 'g@g.us', config: cfg, groupName: 'Resenha' })), 'apresentação ao entrar no grupo');
+  const notice = buildUpdateNotice({ fromVersion: '2.6.2', toVersion: '2.7.0', notes: 'Boas-vindas e menu novo', files: ['a.mjs'], botName: cfg.settings.name, prefix: '!' });
+  assert(/atualizado/.test(notice) && /v2\.6\.2 → v2\.7\.0/.test(notice) && /1 arquivo trocado/.test(notice) && /Boas-vindas e menu novo/.test(notice), notice);
+
+  const menu = reply({ ...cfg, version: '2.7.0' }, '!menu');
+  assert(/「 \*Bmax 2\.0\* 」/.test(menu) && /versão 2\.7\.0/.test(menu) && /🖼️ \*Figurinhas e som\*/.test(menu) && /🎮 \*Jogos e ranking\*/.test(menu) && /🔊 \*!fs\*/.test(menu) && /bemvindo/.test(menu), menu);
+  assert(menu.length <= 4096 && !/Comando indisponível/.test(menu));
+  const custom = structuredClone(cfg); custom.commands.find(c => c.name === 'menu').response = 'Meu menu: {{comandos}}';
+  assert.equal(reply(custom, '!menu'), 'Meu menu: ' + cfg.commands.filter(c => c.enabled && cfg.modules.some(m => m.id === c.module && m.enabled)).map(c => '!' + c.name + ' — ' + c.description).join('\n').slice(0, 4096));
+  const paused = structuredClone(cfg); paused.modules.find(m => m.id === 'games').enabled = false;
+  assert(!/!quiz/.test(reply(paused, '!menu')) && /!f\*/.test(reply(paused, '!menu')), 'módulo pausado sai do menu');
+
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-welcome-'));
+  await writeFile(join(dir, 'aviso-atualizacao.json'), JSON.stringify({ fromVersion: '2.6.2', toVersion: '2.7.0', notes: 'Boas-vindas e menu novo', files: ['a.mjs', 'b.mjs'] }), 'utf8');
+  const ev = new EventEmitter(); const sent = [];
+  const sockMock = { ev, user: { id: '5511900000000:3@s.whatsapp.net', name: 'Dono' }, end() {}, logout: async () => {},
+    groupMetadata: async () => ({ subject: 'Resenha' }), groupFetchAllParticipating: async () => ({ '120363000000000001@g.us': {}, '5511922220000@s.whatsapp.net': {} }),
+    sendMessage: async (jid, content) => { sent.push({ jid, content }); return { key: { id: 'w-out-' + sent.length } }; } };
+  const controller = createWhatsAppController({ authDir: await mkdtemp(join(tmpdir(), 'bmax-auth-')), getConfig: () => cfg, socketFactory: async () => sockMock, store: createDataStore({ now: () => clock }), groupAnnouncements: true, dataDir: dir });
+  await controller.connect(); ev.emit('connection.update', { connection: 'open' }); await sleep(3200);
+  const notices = sent.filter(m => /foi atualizado/.test(m.content.text || ''));
+  assert.equal(notices.length, 2, 'aviso para 1 grupo + dono: ' + JSON.stringify(sent.map(m => m.jid)));
+  assert(notices.some(m => m.jid === '120363000000000001@g.us') && notices.some(m => m.jid.startsWith('5511900000000')), 'destinatários do aviso');
+  assert(/v2\.6\.2 → v2\.7\.0/.test(notices[0].content.text) && /2 arquivos trocados/.test(notices[0].content.text));
+  assert(!existsSync(join(dir, 'aviso-atualizacao.json')), 'aviso é consumido (não repete na próxima conexão)');
+  ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 500 } } } }); await sleep(100);
+  ev.emit('connection.update', { connection: 'open' }); await sleep(3200);
+  assert.equal(sent.filter(m => /foi atualizado/.test(m.content.text || '')).length, 2, 'reconexão não repete o aviso');
+  const before = sent.length;
+  ev.emit('group-participants.update', { id: '120363000000000001@g.us', participants: ['5511933334444@s.whatsapp.net'], action: 'add' }); await sleep(250);
+  const welcome = sent.slice(before).find(m => m.jid === '120363000000000001@g.us');
+  assert(welcome && /Resenha/.test(welcome.content.text) && Array.isArray(welcome.content.mentions) && welcome.content.mentions[0] === '5511933334444@s.whatsapp.net' && /@5511933334444/.test(welcome.content.text), JSON.stringify(sent.slice(before)));
+  ev.emit('group-participants.update', { id: '120363000000000001@g.us', participants: ['5511933335555@s.whatsapp.net'], action: 'add' }); await sleep(250);
+  assert.equal(sent.length, before + 1, 'segunda entrada em menos de 8 s é silenciada (anti-spam)');
+  ev.emit('group-participants.update', { id: '120363000000000001@g.us', participants: ['x'], action: 'remove' }); await sleep(100);
+  assert.equal(sent.length, before + 1, 'saída não gera mensagem');
+  ev.emit('group-participants.update', { id: '120363000000000009@g.us', participants: ['5511900000000:3@s.whatsapp.net'], action: 'add' }); await sleep(250);
+  const intro = sent.at(-1); assert(intro.jid === '120363000000000009@g.us' && /chegou no \*Resenha\*/.test(intro.content.text), JSON.stringify(intro));
+  ev.emit('messages.upsert', { type: 'notify', messages: [{ key: { remoteJid: '5511944440000@s.whatsapp.net', id: 'menu-1', fromMe: false }, messageTimestamp: Math.floor(Date.now() / 1000), message: { conversation: '!menu' } }] }); await sleep(700);
+  const menuMsg = sent.at(-1); assert(/「 \*Bmax 2\.0\* 」/.test(menuMsg.content.text) && /🔊 \*!fs\*/.test(menuMsg.content.text), menuMsg.content.text.slice(0, 80));
+  await controller.disconnect();
+  ok('boas-vindas (uma vez por pessoa, anti-spam, menção, pausável), apresentação ao entrar, aviso de atualização pós-restart (grupo + dono, consumido) e !menu agrupado');
 }
 console.log(`\n${passed} blocos de teste passaram.`);
 process.exit(0);

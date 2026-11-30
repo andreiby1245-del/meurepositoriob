@@ -132,6 +132,52 @@ Abra \`http://127.0.0.1:3001\` no navegador ou escaneie o QR Code impresso no te
 - **Corte automático no ${settings.prefix}fs:** vídeo de qualquer duração (até 64 MB) vira figurinha com som usando os primeiros 10s. Para escolher o trecho: ${settings.prefix}fs 0:20 (começa em 20s) ou ${settings.prefix}fs 5-12.
 - **Figurinhas animadas mais rápidas:** a conversão para WebP animado ficou dezenas de vezes mais rápida.
 
+### 2.7.0
+
+- **Aviso de atualização:** depois que o painel importa uma atualização e o bot religa, ele avisa nos grupos (e para você) que foi atualizado, com a versão e o que mudou. Pause o comando ${settings.prefix}avisodeatualizacao para desligar.
+- **Boas-vindas:** quando alguém entra no grupo, o bot manda uma saudação com o nome da pessoa (máx. 1 a cada 8 s e 20 por hora, para não virar spam; uma vez por pessoa). Pause ${settings.prefix}bemvindo para desligar.
+- **${settings.prefix}menu novo:** agrupado por seção (figurinhas, jogos, IA, downloads…), com emoji em cada comando e cabeçalho com a versão.
+
+### 2.6.2
+
+- **Gemini:** os modelos 3.x não aceitam mais thinkingBudget; o bot agora usa thinkingLevel e, quando o Google responde "use models/gemini-3.8-flash", segue a dica na hora. Corrige o "aborted due to timeout".
+- **Mistral:** "You need a subscription" significa que a conta não tem o plano de API ativado — ative o plano gratuito *Experiment* em console.mistral.ai → Billing (pede verificação por telefone).
+- **OpenRouter:** "Provider returned error" é falha do modelo gratuito específico; o bot passa a tentar os outros modelos :free em vez de desistir.
+- **OpenAI:** "no credits remaining" → é paga; sem créditos o bot ignora a chave.
+- **Novos provedores gratuitos:** NVIDIA NIM (chave nvapi- em build.nvidia.com, ~40 pedidos/min, com visão) e SambaNova. O **GitHub Models foi desligado em 30/07/2026** e não funciona mais em lugar nenhum.
+
+### 2.6.1
+
+- **Tamanho padrão do WhatsApp:** todas as figurinhas (fotos e vídeos) saem em 512×512. Vídeos pesados antes eram reduzidos a 360, 300, 240 ou 180 px para caber nos 500 KB — ficavam pequenos e borrados. Agora a resolução não muda: o bot reduz só quadros por segundo e qualidade e, em último caso, a duração.
+- **Enquadramento:** em Intervalos & IA grátis, escolha entre *Inteira* (mídia completa, sobras transparentes — padrão) e *Cheia* (preenche o quadro recortando as pontas de retratos e paisagens). Vale para ${settings.prefix}f, ${settings.prefix}fs, ${settings.prefix}fst, ${settings.prefix}a, ${settings.prefix}fsa e ${settings.prefix}fsw.
+
+### 2.6.0
+
+- **${settings.prefix}fsa agora é um menu:** envie a foto ou vídeo com ${settings.prefix}fsa e escolha o som numa lista numerada (10 por página). ${settings.prefix}fsa 3 escolhe, ${settings.prefix}fsa mais / voltar muda de página, ${settings.prefix}fsa buscar gato filtra pelo nome (em português também), ${settings.prefix}fsa sorteio deixa com o bot e ${settings.prefix}fsa ia usa a melhor sugestão da IA. O menu dura 10 minutos por pessoa.
+- Com chave de IA com visão, as 5 sugestões para a sua mídia aparecem primeiro (✨); os sons que o grupo rejeitou vão para o fim.
+
+### 2.5.0
+
+- **${settings.prefix}fsa com vídeo:** a IA olha um quadro do vídeo e escolhe o som; a figurinha sai animada com o áudio do meme (vídeos longos são cortados em 10 s).
+- **${settings.prefix}fsw texto:** "${settings.prefix}fsw risada de bebê" em uma foto ou vídeo acha o som mais parecido com o que você escreveu.
+- **Mais sons:** Melhores Memes (memes brasileiros) somado ao Myinstants. Pixabay e memeinstants bloqueiam acesso automático e não puderam entrar.
+- **Aprende o gosto do grupo:** pedir de novo na mesma mídia = não gostou; seguir em frente = gostou; responder 👍/👎 à figurinha ensina direto. Fica em dados/gosto-memes.json.
+- **${settings.prefix}p com mídia:** pesquisas que pedem foto enviam uma imagem livre; que pedem vídeo baixam um vídeo público (precisa do yt-dlp); com chave de IA, a resposta vem resumida. "${settings.prefix}p assunto completo" mostra os links.
+- **Cerebras removida** da lista de provedores.
+
+### 2.4.1
+
+- **IA sem modelo fixo:** o bot consulta a lista de modelos da sua conta em cada provedor e troca sozinho quando um é aposentado (foi o que quebrou a Groq e o Gemini 2.5). O erro real da API aparece no botão Testar IA.
+- **Mais provedores gratuitos:** OpenRouter (texto + visão), Cerebras (texto) e Mistral (texto + visão), além de Groq e Gemini. Cadastre quantas chaves quiser; a primeira que responder é usada. A Groq não tem mais modelo gratuito com visão: para narração por foto use Gemini, OpenRouter ou Mistral.
+- **Reserva sem chave:** se nenhuma chave responder, o texto sai pela Pollinations (público, mais lento; desligável no painel).
+- **Diagnóstico de rede:** quando aparece "sem conexão", o teste mostra se o problema é DNS, firewall/antivírus/proxy ou certificado.
+
+### 2.4.0
+
+- **IA mais direta:** responde só o que foi perguntado, em frases simples, sem links nem fontes. Se quiser saber mais, mande "continua" ou "me fala mais" e ela retoma de onde parou (memória de 30 min por pessoa).
+- **Imagens no ${settings.prefix}ia:** "${settings.prefix}ia me mostra uma foto da Torre Eiffel" envia uma foto com licença aberta (Wikipédia/Commons) com legenda e crédito.
+- **${settings.prefix}fsa inteligente:** a IA descreve a foto e escolhe, entre os ~240 sons do Myinstants, o que mais combina. Sem IA ou sem cota, sorteia e avisa.
+
 ### 2.3.0
 
 - **${settings.prefix}fsa:** foto + áudio de meme aleatório (busca "meme" do Myinstants, ~240 sons, lista reserva offline). O bot avisa qual som saiu; mande de novo para sortear outro.
@@ -215,6 +261,10 @@ Todas as figurinhas saem com o pacote **${settings.name}** e autoria **${setting
       '# Também dá para colar pelo painel local, em Intervalos & IA grátis.',
       'GROQ_API_KEY=',
       'GEMINI_API_KEY=',
+      'OPENROUTER_API_KEY=',
+      'NVIDIA_API_KEY=',
+      'MISTRAL_API_KEY=',
+      'SAMBANOVA_API_KEY=',
       '# Opcional: caminho manual do ffmpeg caso não esteja no PATH:',
       'FFMPEG_PATH=',
       '',

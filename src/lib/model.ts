@@ -20,9 +20,17 @@ export type BotSettings = {
   primaryGroupJid?: string;
   groqKey?: string;
   geminiKey?: string;
+  openrouterKey?: string;
+  mistralKey?: string;
+  nvidiaKey?: string;
+  sambanovaKey?: string;
+  /** Padrão ligado: usa a reserva sem chave (Pollinations, só texto) quando nenhuma chave responde. */
+  aiKeylessFallback?: boolean;
   smartVoice?: boolean;
   smartVoicePreset?: VoicePreset;
   stickerTextOverlay?: boolean;
+  /** Enquadramento 512×512: 'contain' (inteira, padrão) ou 'cover' (cheia, recortada). */
+  stickerFit?: 'contain' | 'cover';
   pointsNotify?: 'smart' | 'always' | 'never';
   intervals?: Intervals;
   points?: PointsConfig;
@@ -138,6 +146,8 @@ export function initialWorkspace(): Workspace {
     { id: 'menu', name: 'menu', description: 'Lista todos os comandos disponíveis.', response: 'Comandos de {{bot}}:\n{{comandos}}', module: 'core', enabled: true },
     { id: 'ajuda', name: 'ajuda', description: 'Mostra os atalhos !f !a !b !p !fs !fst.', response: 'Olá! Sou {{bot}} por {{autor}}.\n\n{{prefixo}}f — figurinha de foto\n{{prefixo}}fs — figurinha com som (vídeo curto/foto)\n{{prefixo}}fst texto — figurinha com som falado\n{{prefixo}}a — animar vídeo curto\n{{prefixo}}b link — baixar Instagram/TikTok/YouTube\n{{prefixo}}p pesquisa — buscar no Google\n{{prefixo}}menu — lista completa', module: 'core', enabled: true },
     { id: 'sobre', name: 'sobre', description: 'Apresenta o bot e a sua autoria.', response: 'Eu sou {{bot}}, criado por {{autor}} e conectado via QR Code no WhatsApp Web.', module: 'core', enabled: true },
+    { id: 'bemvindo', name: 'bemvindo', description: 'Sauda quem entra no grupo (automático).', response: 'As boas-vindas estão ligadas: quando alguém entra no grupo, eu mando uma saudação. Pause este comando em Módulos para desligar.', module: 'core', enabled: true },
+    { id: 'avisodeatualizacao', name: 'avisodeatualizacao', description: 'Avisa os grupos quando o bot é atualizado (automático).', response: 'O aviso de atualização está ligado: depois de cada atualização importada pelo painel, eu aviso os grupos o que mudou. Pause este comando para desligar.', module: 'core', enabled: true },
     { id: 'ping', name: 'ping', description: 'Verifica se o motor está respondendo.', response: 'Pong! O motor de {{bot}} está online.', module: 'utilities', enabled: true },
     { id: 'hora', name: 'hora', description: 'Consulta a hora no fuso configurado.', response: 'Agora são {{hora}}.', module: 'utilities', enabled: true },
     { id: 'data', name: 'data', description: 'Exibe a data de hoje.', response: 'Hoje é {{data}}.', module: 'utilities', enabled: true },
@@ -146,7 +156,8 @@ export function initialWorkspace(): Workspace {
     { id: 'f', name: 'f', description: 'Cria figurinha WebP com autoria a partir de foto enviada ou respondida.', response: 'Envie uma foto com a legenda {{prefixo}}f [texto] ou responda a uma foto existente na conversa.', module: 'multimedia', enabled: true },
     { id: 'fs', name: 'fs', description: 'Vídeo de qualquer duração vira figurinha com som (corte automático de 10s); foto vira figurinha narrada pela IA.', response: 'Envie ou encaminhe um vídeo de qualquer duração (eu corto 10s sozinho) ou uma foto e mande {{prefixo}}fs. Para escolher o trecho: {{prefixo}}fs 0:20', module: 'multimedia', enabled: true },
     { id: 'fst', name: 'fst', description: 'Gera figurinha com som nativo falado a partir do texto escrito.', response: 'Escreva {{prefixo}}fst seguido do texto (ex: {{prefixo}}fst Bom dia galera!). Pode usar só texto ou junto com foto/vídeo.', module: 'multimedia', enabled: true },
-    { id: 'fsa', name: 'fsa', description: 'Figurinha com áudio de meme aleatório (Myinstants) a partir de uma foto.', response: 'Envie, encaminhe ou responda a uma foto com {{prefixo}}fsa: eu sorteio um áudio de meme e aviso qual saiu.', module: 'multimedia', enabled: true },
+    { id: 'fsa', name: 'fsa', description: 'Menu de sons de meme para você escolher e colocar na foto ou vídeo.', response: 'Envie, encaminhe ou responda a uma foto ou vídeo com {{prefixo}}fsa: eu mostro o menu de sons (Myinstants + Melhores Memes) e você escolhe com {{prefixo}}fsa 3. {{prefixo}}fsa buscar gato filtra; {{prefixo}}fsa sorteio deixa comigo.', module: 'multimedia', enabled: true },
+    { id: 'fsw', name: 'fsw', description: 'Figurinha com som de meme parecido com o que você escrever (foto ou vídeo).', response: 'Envie uma foto ou vídeo com {{prefixo}}fsw risada de bebê (ou outro som) e eu acho o som mais parecido no Myinstants e no Melhores Memes.', module: 'multimedia', enabled: true },
     { id: 'a', name: 'a', description: 'Transforma um vídeo MP4 curto (até 10s) em figurinha animada + som.', response: 'Envie, encaminhe ou responda a um vídeo MP4 curto com {{prefixo}}a (requer FFmpeg no PC).', module: 'multimedia', enabled: true },
     { id: 'b', name: 'b', description: 'Baixa vídeos de Instagram Reels, TikTok e YouTube/Shorts (ou link .mp4).', response: 'Use {{prefixo}}b com o link do Reels/TikTok/Shorts. Requer yt-dlp instalado no PC. Ex.: {{prefixo}}b https://www.instagram.com/reel/...', module: 'download', enabled: true },
     { id: 'p', name: 'p', description: 'Pesquisa no Google com resumo da IA e fontes verificáveis.', response: 'Use {{prefixo}}p sua dúvida. A IA pesquisa, resume e cita as fontes.', module: 'search', enabled: true },
@@ -178,6 +189,7 @@ export function initialWorkspace(): Workspace {
       smartVoice: true,
       smartVoicePreset: 'fun',
       stickerTextOverlay: false,
+      stickerFit: 'contain',
       pointsNotify: 'smart',
       strictCommands: true,
       gameAnswersWithoutPrefix: false,

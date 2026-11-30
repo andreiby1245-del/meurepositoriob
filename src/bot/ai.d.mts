@@ -35,11 +35,13 @@ export function detectIntent(text: string, context?: { hasImage?: boolean; hasVi
 export function buildResearchQuery(userText: string, history?: string[]): string;
 export function localKnowledgeAnswer(text: string, ctx: { name: string; author: string; prefix: string }): string | null;
 export function summarizeForWhatsApp(results: SearchResult[], query: string, maxChars?: number): string | null;
+export function tidyChatReply(text: string, maxChars?: number): string;
+export function isContinuationRequest(text: string): boolean;
 export function askOpenAI(prompt: string, options?: { apiKey?: string; model?: string }): Promise<string | null>;
 export function runAiAssistant(options: {
   text: string;
   context?: { hasImage?: boolean; hasVideo?: boolean };
-  settings?: { name?: string; author?: string; prefix?: string; greeting?: string; openaiKey?: string; braveKey?: string; groqKey?: string; geminiKey?: string; aiAutoSearch?: boolean };
+  settings?: { name?: string; author?: string; prefix?: string; greeting?: string; openaiKey?: string; braveKey?: string; groqKey?: string; geminiKey?: string; openrouterKey?: string; nvidiaKey?: string; mistralKey?: string; sambanovaKey?: string; aiKeylessFallback?: boolean; aiAutoSearch?: boolean };
   searchImpl?: (query: string, options?: { raw?: boolean; settings?: Record<string, unknown> }) => Promise<SearchResult[] | string>;
   history?: string[];
   memory?: Array<{ role: 'user' | 'assistant'; content: string }>;

@@ -3,11 +3,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** Versão do bot exportado. Suba este número a cada atualização publicada. */
-export const BOT_VERSION = '2.3.0';
+export const BOT_VERSION = '2.7.0';
 
 /** Resumo do que mudou; aparece no painel do PC antes de importar. */
 export const BOT_RELEASE_NOTES =
-  'v2.3.0 — Novo !fsa: foto + áudio de meme aleatório do Myinstants (o bot avisa qual saiu). IA que aprende com o grupo: !ia lembre que …, resumo automático dos assuntos e !ia esqueça.';
+  'v2.7.0 — Aviso automático nos grupos quando o bot é atualizado; boas-vindas a quem entra no grupo; !menu novo, agrupado por seção com emojis.';
 
 /** Arquivos de código do bot: usados no ZIP (/api/export) e na origem de atualizações (/api/update). */
 export const BOT_SCRIPT_FILES = [
@@ -15,6 +15,12 @@ export const BOT_SCRIPT_FILES = [
   'nucleo.mjs',
   'memes.mjs',
   'memory.mjs',
+  'matcher.mjs',
+  'images.mjs',
+  'taste.mjs',
+  'sound-menu.mjs',
+  'greeter.mjs',
+  'menu.mjs',
   'wa-client.mjs',
   'sound-sticker.mjs',
   'ai.mjs',

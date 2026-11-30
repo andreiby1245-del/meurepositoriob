@@ -14,7 +14,8 @@ import {
   proto,
 } from 'baileys';
 import QRCode from 'qrcode';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { reply } from './engine.mjs';
 import { searchWeb, searchWebResults } from './search.mjs';
 import {
@@ -30,6 +31,7 @@ import {
   trimVideoClip,
   parseClipRange,
   formatClock,
+  extractVideoFrame,
 } from './media.mjs';
 import { downloadVideo, isPlatformUrl, detectPlatform } from './download.mjs';
 import { installSoundStickerCodec, buildSoundStickerEnvelope } from './sound-sticker.mjs';
@@ -37,7 +39,12 @@ import { runAiAssistant, detectIntent, summarizeForWhatsApp, buildResearchQuery,
 import { forwardToChannels } from './channel.mjs';
 import { createDataStore, formatDuration } from './store.mjs';
 import { createGameEngine, parseDifficulty, GAME_LIST } from './games.mjs';
-import { describeImageForVoice, localFunLine, hasLlmProvider, askLlm } from './llm.mjs';
+import { describeImageForVoice, localFunLine, hasLlmProvider, hasVisionProvider, askLlm, planImageReply, chatSystemPrompt, tidyChatReply } from './llm.mjs';
+import { createMemeMatcher } from './matcher.mjs';
+import { detectImageRequest, findImage } from './images.mjs';
+import { createTasteMemory } from './taste.mjs';
+import { createSoundMenu, parseMenuCommand } from './sound-menu.mjs';
+import { createGroupGreeter, buildUpdateNotice } from './greeter.mjs';
 import { createMemeCatalog } from './memes.mjs';
 import { createAiMemory, parseMemoryCommand, buildProfilePrompt, PROFILE_SYSTEM } from './memory.mjs';
 import { resolveIntervals, resolvePoints, resolveLimits } from './defaults.mjs';
@@ -60,6 +67,7 @@ const FEATURES = {
   fs: { module: 'multimedia', aliases: ['fs', 'figsom'] },
   fst: { module: 'multimedia', aliases: ['fst', 'figsomtext', 'fstext'] },
   fsa: { module: 'multimedia', aliases: ['fsa', 'figsomaleatorio', 'memesom'] },
+  fsw: { module: 'multimedia', aliases: ['fsw', 'somde', 'memede'] },
   a: { module: 'multimedia', aliases: ['a', 'animar'] },
   b: { module: 'download', aliases: ['b', 'baixar'] },
   p: { module: 'search', aliases: ['p', 'pesquisar'] },
@@ -189,6 +197,11 @@ export function createWhatsAppController({
   store: injectedStore,
   memes: injectedMemes,
   aiMemory: injectedMemory,
+  memeMatcher: injectedMatcher,
+  taste: injectedTaste,
+  greeter: injectedGreeter,
+  // Mensagens de grupo (boas-vindas, aviso de atualização). `null` desliga tudo (testes).
+  groupAnnouncements = true,
   dataDir,
 }) {
   let sock = null;
@@ -216,6 +229,12 @@ export function createWhatsAppController({
   let liveTimezone = 'America/Sao_Paulo';
   const store = injectedStore || createDataStore({ dir: dataDir || null, getTimezone: () => liveTimezone });
   const games = createGameEngine({ getPoints: () => liveGamePoints });
+  const memeMatcher = injectedMatcher || createMemeMatcher();
+  const memeRecent = new Map();
+  const taste = injectedTaste || createTasteMemory({ dir: dataDir || null });
+  const soundMenu = createSoundMenu();
+  const greeter = injectedGreeter || createGroupGreeter();
+  const stickerSounds = new Map(); // id da figurinha enviada → { file, mood } (para 👍/👎 respondendo a ela)
   const memes = injectedMemes || createMemeCatalog({ dir: dataDir || null, log: (level, text) => emitLog(level, text) });
   let liveSettingsForMemory = {};
   const aiMemory = injectedMemory || createAiMemory({
@@ -504,6 +523,88 @@ export function createWhatsAppController({
     }
   }
 
+  /** Aviso de atualização: depois que a conexão abre, manda nos grupos (e para o dono) que o bot foi atualizado. */
+  async function announceUpdateIfPending(activeSock) {
+    if (!groupAnnouncements || announcedUpdate) return;
+    announcedUpdate = true;
+    const pending = await readUpdateNotice();
+    if (!pending) return;
+    try {
+      const config = await Promise.resolve(getConfig());
+      const on = isModuleOn(config, 'core') && (config.commands || []).some(c => c.name === 'avisodeatualizacao' && c.enabled);
+      if (!on) { await clearUpdateNotice(); return; }
+      const text = buildUpdateNotice({ fromVersion: pending.fromVersion, toVersion: pending.toVersion, notes: pending.notes, files: pending.files, botName: config.settings.name, prefix: config.settings.prefix });
+      const targets = [];
+      if (typeof activeSock.groupFetchAllParticipating === 'function') {
+        const all = await activeSock.groupFetchAllParticipating().catch(() => ({}));
+        for (const jid of Object.keys(all || {})) if (/@g\.us$/i.test(jid)) targets.push(jid);
+      }
+      const own = normalizeUserId(activeSock.user?.id);
+      let sent = 0;
+      for (const jid of targets.slice(0, 50)) { try { await activeSock.sendMessage(jid, { text }); sent += 1; } catch {} }
+      if (own) { try { await activeSock.sendMessage(own, { text: text + '\n\n_(Enviado para ' + sent + ' grupo(s).)_' }); } catch {} }
+      emitLog('OK', `Aviso de atualização v${pending.toVersion} enviado para ${sent} grupo(s).`);
+      state.messagesHandled += sent;
+      notifyState();
+    } catch (error) {
+      emitLog('WARN', 'Não consegui avisar os grupos sobre a atualização: ' + String(error?.message || error).slice(0, 100));
+    } finally {
+      await clearUpdateNotice();
+    }
+  }
+
+  /** Entrada de participantes: saúda quem chega (uma vez por pessoa, com limite de ritmo). */
+  async function handleParticipants(activeSock, event) {
+    if (!groupAnnouncements || !event?.id || event.action !== 'add' || /@g\.us$/i.test(event.id) === false) return;
+    const config = await Promise.resolve(getConfig());
+    const ownIds = [activeSock.user?.id, activeSock.user?.lid].filter(Boolean);
+    const sameUser = (a, b) => String(a).split('@')[0].split(':')[0] === String(b).split('@')[0].split(':')[0];
+    const groupName = typeof activeSock.groupMetadata === 'function'
+      ? await activeSock.groupMetadata(event.id).then(meta => String(meta?.subject || '').slice(0, 40) || null).catch(() => null) : null;
+
+    for (const jid of event.participants || []) {
+      try {
+        // O próprio bot foi adicionado: apresentação em vez de boas-vindas.
+        if (ownIds.some(id => sameUser(id, jid))) {
+          await activeSock.sendMessage(event.id, { text: greeter.botJoined({ chatId: event.id, config, groupName }) });
+          emitLog('BOT', `Apresentação enviada ao entrar no grupo${groupName ? ' ' + groupName : ''}.`);
+          continue;
+        }
+        const welcome = greeter.onParticipant({ action: 'add', chatId: event.id, userId: jid, pushName: null, botIds: ownIds, config, groupName });
+        if (!welcome) continue;
+        const number = String(jid).split('@')[0].split(':')[0].replace(/\D/g, '');
+        const content = number && /^\d+$/.test(number) && !String(jid).endsWith('@lid')
+          ? { text: `${welcome.text}\n@${number}`, mentions: [jid] }
+          : { text: welcome.text };
+        await activeSock.sendMessage(event.id, content);
+        state.messagesHandled += 1;
+        emitLog('BOT', `Boas-vindas enviadas${groupName ? ' em ' + groupName : ''}.`);
+      } catch (error) {
+        emitLog('WARN', 'Não consegui enviar boas-vindas: ' + String(error?.message || error).slice(0, 100));
+      }
+    }
+  }
+
+  const UPDATE_NOTICE_FILE = 'aviso-atualizacao.json';
+  async function readUpdateNotice() {
+    const base = dataDir || process.cwd();
+    try { return JSON.parse(await readFile(join(base, UPDATE_NOTICE_FILE), 'utf8')); } catch {}
+    // Caso especial: a atualização que instalou esta função (2.7.0) não gravou o aviso. O supervisor marca o restart;
+    // o manifesto do atualizador guarda de onde viemos e o que mudou.
+    if (process.env.BMAX_UPDATED_FROM) {
+      try {
+        const pending = JSON.parse(await readFile(join(base, 'atualizacao-pendente.json'), 'utf8'));
+        if (pending && pending.fromVersion && pending.toVersion) return { fromVersion: pending.fromVersion, toVersion: pending.toVersion, notes: 'Esta versão passou a avisar os grupos quando é atualizada, a dar boas-vindas a quem entra e traz o !menu novo.', files: pending.files || [] };
+      } catch {}
+    }
+    return null;
+  }
+  async function clearUpdateNotice() {
+    try { await rm(join(dataDir || process.cwd(), UPDATE_NOTICE_FILE)); } catch {}
+  }
+
+  let announcedUpdate = false;
+
   function isModuleOn(config, id) {
     return Array.isArray(config.modules) && config.modules.some(mod => mod.id === id && mod.enabled);
   }
@@ -564,7 +665,7 @@ export function createWhatsAppController({
 
   function recallMemory(key) {
     const entry = chatMemory.get(key);
-    if (!entry || Date.now() - entry.at > 20 * 60_000) return [];
+    if (!entry || Date.now() - entry.at > 30 * 60_000) return [];
     return entry.turns;
   }
 
@@ -572,13 +673,12 @@ export function createWhatsAppController({
     const turns = [
       ...recallMemory(key),
       { role: 'user', content: String(question).slice(0, 600) },
-      { role: 'assistant', content: String(answer).slice(0, 900) },
-    ].slice(-6);
+      { role: 'assistant', content: String(answer).slice(0, 1200) },
+    ].slice(-10);
     chatMemory.delete(key);
     chatMemory.set(key, { at: Date.now(), turns });
     if (chatMemory.size > 300) chatMemory.delete(chatMemory.keys().next().value);
   }
-
   /** "!ia lembre que…", "!ia esqueça", "!ia o que você sabe": memória do grupo sem gastar a cota de IA. */
   async function handleMemoryCommand(activeSock, jid, rawMsg, { question, config, sender, isGroup }) {
     const command = parseMemoryCommand(question);
@@ -628,6 +728,46 @@ export function createWhatsAppController({
 
   function extractGroupHint(config) {
     return config.settings.aiGroupLearning !== false;
+  }
+  /**
+   * "!ia me mostra uma foto da Torre Eiffel": a IA refina o assunto, o bot busca uma foto
+   * com licença aberta (Wikipédia/Commons) e envia com legenda e crédito.
+   * Devolve true quando tratou o pedido (com foto ou com aviso).
+   */
+  async function handleImageRequest(activeSock, jid, rawMsg, { question, config, sender }) {
+    const detected = detectImageRequest(question);
+    if (!detected.wants) return false;
+    const quota = aiQuota(sender, config);
+    if (!quota.hasProvider) return false; // sem IA, segue o fluxo normal
+    if (!quota.allow) {
+      await sendSafe(activeSock, jid, { text: `🚫 Limite diário de IA atingido (${quota.limit}/${quota.limit}). Renova em ${resetLabel()}.` }, rawMsg);
+      return true;
+    }
+    let plan = null;
+    try { plan = await planImageReply(question, config.settings); } catch { plan = null; }
+    if (plan?.refused) {
+      await sendSafe(activeSock, jid, { text: 'Não consigo buscar esse tipo de imagem. Peça algo como um lugar, animal, objeto ou obra de arte.' }, rawMsg);
+      return true;
+    }
+    const subject = plan?.subject || detected.subject;
+    if (typeof activeSock.sendPresenceUpdate === 'function') { try { await activeSock.sendPresenceUpdate('composing', jid); } catch {} }
+    const image = await findImage(subject).catch(() => null);
+    if (!quota.unlimited) store.consume(sender.id, 'ai');
+    if (!image) {
+      const used = store.usage(sender.id, 'ai');
+      await sendSafe(activeSock, jid, {
+        text: `Não achei uma foto de *${subject}* nas bibliotecas livres. Tente descrever de outro jeito (ex.: o nome oficial do lugar ou do animal).` +
+          (quota.unlimited ? '' : quotaFooter(used, quota.limit)),
+      }, rawMsg);
+      return true;
+    }
+    const caption = (plan?.caption || image.caption || subject) + `\n_📷 ${image.credit}_` + (quota.unlimited ? '' : quotaFooter(store.usage(sender.id, 'ai'), quota.limit));
+    await sendSafe(activeSock, jid, { image: image.buffer, mimetype: image.mime, caption }, rawMsg);
+    remember(`${jid}|${sender.id}`, question, `[enviei uma foto de ${subject}]`);
+    state.messagesHandled += 1;
+    emitLog('BOT', `Imagem enviada pela IA: ${subject} (${image.credit.split(' · ')[0]}).`);
+    notifyState();
+    return true;
   }
   async function askAssistant({ question, config, sender, jid, context, explicit }) {
     const quota = aiQuota(sender, config);
@@ -765,7 +905,7 @@ export function createWhatsAppController({
     if (hasLlmProvider(config.settings)) {
       const free = sender.fromMe;
       extras.push(free || limits.aiDaily <= 0 ? '🤖 IA hoje: sem limite' : `🤖 IA hoje: ${store.usage(sender.id, 'ai')}/${limits.aiDaily}`);
-      extras.push(free || limits.visionDaily <= 0 ? '🎙️ Narração inteligente hoje: sem limite' : `🎙️ Narração inteligente hoje: ${store.usage(sender.id, 'vision')}/${limits.visionDaily}`);
+      if (hasVisionProvider(config.settings)) extras.push(free || limits.visionDaily <= 0 ? '🎙️ Narração inteligente hoje: sem limite' : `🎙️ Narração inteligente hoje: ${store.usage(sender.id, 'vision')}/${limits.visionDaily}`);
       extras.push(`_Os limites renovam em ${resetLabel()}._`);
     }
     const tail = extras.length ? `\n${extras.join('\n')}` : '';
@@ -871,7 +1011,7 @@ export function createWhatsAppController({
     const settings = config.settings;
     if (settings.smartVoice === false) return null;
     const limit = resolveLimits(settings).visionDaily;
-    const hasProvider = Boolean(visionDescriber) || hasLlmProvider(settings);
+    const hasProvider = Boolean(visionDescriber) || hasVisionProvider(settings);
     const unlimited = sender.fromMe || limit <= 0;
     let line = null;
     let source = 'local';
@@ -907,6 +1047,10 @@ export function createWhatsAppController({
     }
   }
 
+  function fitFor(config) {
+    return { fit: config.settings.stickerFit === 'cover' ? 'cover' : 'contain' };
+  }
+
   async function sendNarratedImageSticker(activeSock, jid, rawMsg, { mediaTarget, config, sender, hint, caption, stickerMeta }) {
     const imgBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
     const narration = await smartNarration(imgBuffer, { config, sender, hint });
@@ -921,7 +1065,7 @@ export function createWhatsAppController({
     }
 
     if (!opusResult) {
-      const sticker = await makeSticker(imgBuffer, caption, stickerMeta);
+      const sticker = await makeSticker(imgBuffer, caption, stickerMeta, fitFor(config));
       await sendSafe(activeSock, jid, { sticker, isAnimated: false }, rawMsg);
       emitLog('BOT', 'Figurinha de foto enviada.');
       state.messagesHandled += 1;
@@ -930,7 +1074,7 @@ export function createWhatsAppController({
       return;
     }
 
-    const animImg = await makeAnimatedCardFromImage(imgBuffer, caption, { ...stickerMeta, soundSha256: opusResult.sha256Base64 });
+    const animImg = await makeAnimatedCardFromImage(imgBuffer, caption, { ...stickerMeta, soundSha256: opusResult.sha256Base64 }, fitFor(config));
     await sendNativeSoundSticker(activeSock, jid, { webpBuffer: animImg, opusResult, quoted: rawMsg });
     emitLog('BOT', narrated
       ? `Figurinha narrada (${narration.source}): "${narration.line.slice(0, 60)}"`
@@ -948,6 +1092,208 @@ export function createWhatsAppController({
     });
   }
 
+  // ───────── !fsa (menu de sons) / !fsw (som pelo texto): figurinha com som de meme ─────────
+
+  function parseReaction(text) {
+    const value = String(text || '').trim().toLowerCase();
+    if (!value) return null;
+    // (sem \b: limite de palavra não funciona depois de emoji)
+    if (/^(👍|❤️|😂|🤣|gostei|boa|top|curti|perfeito|massa|like)(?=$|[\s!.,]|\p{Emoji})/u.test(value)) return 'like';
+    if (/^(👎|ruim|nao gostei|não gostei|horrivel|horrível|péssimo|pessimo|odiei|dislike)(?=$|[\s!.,]|\p{Emoji})/u.test(value)) return 'dislike';
+    return null;
+  }
+
+  function mediaKeyOf(mediaTarget) {
+    const media = mediaTarget?.media || {};
+    return String(media.fileSha256 || media.fileEncSha256 || media.url || media.directPath || '').slice(0, 64) || `${mediaTarget?.kind || 'x'}:${Number(media.fileLength || 0)}`;
+  }
+
+  /** Baixa a foto ou o vídeo (com corte automático em 10 s) e um quadro para a IA olhar. */
+  async function prepareMemeMedia(activeSock, mediaTarget) {
+    const isVideo = mediaTarget.kind === 'video';
+    if (isVideo) {
+      const original = await downloadBoundedMedia(activeSock, mediaTarget, FS_VIDEO_MAX_BYTES);
+      const declaredSec = Number(mediaTarget.media?.seconds || 0);
+      const videoBuffer = declaredSec > 10.5 || original.length > DIRECT_VIDEO_BYTES ? await trimVideoClip(original, { start: 0, seconds: 10 }) : original;
+      const frame = await extractVideoFrame(videoBuffer, { maxSeconds: 10 }).catch(() => null);
+      return { isVideo, videoBuffer, imgBuffer: null, frame };
+    }
+    const imgBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
+    return { isVideo, videoBuffer: null, imgBuffer, frame: imgBuffer };
+  }
+
+  /** Sugestões da IA para o menu (até 5 sons), respeitando a cota diária de visão. Devolve { files, seen }. */
+  async function suggestSounds({ jid, frame, isVideo, items, config, sender }) {
+    const visionLimit = resolveLimits(config.settings).visionDaily;
+    const visionFree = sender.fromMe || visionLimit <= 0;
+    const canSee = config.settings.smartVoice !== false && hasVisionProvider(config.settings) && (visionFree || store.usage(sender.id, 'vision') < visionLimit);
+    if (!canSee || !frame) return { files: [], seen: null };
+    let analysis = null;
+    try { analysis = await memeMatcher.analyzeImage(frame, config.settings, { isVideoFrame: isVideo }); } catch { analysis = null; }
+    if (!analysis) return { files: [], seen: null };
+    if (!visionFree) store.consume(sender.id, 'vision');
+    const tasteProfile = await taste.profile(jid).catch(() => null);
+    const bonus = tasteProfile?.scores ? file => Math.max(-6, Math.min(6, (tasteProfile.scores[file] || 0) * 2)) : null;
+    const avoid = new Set(tasteProfile?.avoid || []);
+    const ranked = memeMatcher.shortlist(items.filter(item => !avoid.has(item.file)), analysis, { limit: 12, taste: bonus });
+    let first = null;
+    try { first = await memeMatcher.pickWithAi(ranked.slice(0, 12), analysis, config.settings, tasteProfile ? taste.describe(tasteProfile) : ''); } catch { first = null; }
+    const ordered = first ? [first, ...ranked.filter(item => item.file !== first.file)] : ranked;
+    return { files: ordered.slice(0, 5).map(item => item.file), seen: analysis.description || analysis.mood, mood: analysis.mood };
+  }
+  /** Monta e envia a figurinha com um som já decidido. */
+  async function deliverMemeSticker(activeSock, jid, rawMsg, { item, media, mediaTarget, config, sender, stickerCaption, stickerMeta, origin, query = '', seen = null, mood = null, method = 'menu' }) {
+    const prefix = config.settings.prefix;
+    const meme = await memes.audioFor(item);
+    const opusResult = await encodeOggOpusForSoundSticker(meme.mp3, { ext: meme.ext || 'mp3', maxSeconds: 9.9 });
+    if (!opusResult) throw new Error('Não consegui converter o áudio do meme. Confira o FFmpeg no PC.');
+    const soundMeta = { ...stickerMeta, soundSha256: opusResult.sha256Base64 };
+    const webpBuffer = media.isVideo
+      ? await makeAnimatedSticker(media.videoBuffer, soundMeta, { maxSeconds: 10, allowSoundLimit: true, ...fitFor(config) })
+      : await makeAnimatedCardFromImage(media.imgBuffer, stickerCaption, soundMeta, fitFor(config));
+    const sentSticker = await sendNativeSoundSticker(activeSock, jid, { webpBuffer, opusResult, quoted: rawMsg });
+    if (sentSticker?.key?.id) {
+      stickerSounds.set(sentSticker.key.id, { file: meme.file, mood });
+      if (stickerSounds.size > 500) stickerSounds.delete(stickerSounds.keys().next().value);
+    }
+
+    // Gosto do grupo: escolha explícita (menu/!fsw) conta como "gostou"; repetir na mesma mídia = "não gostou" do anterior.
+    const learned = await taste.recordChoice(jid, {
+      userId: sender.id, mediaKey: mediaKeyOf(mediaTarget), file: meme.file, mood, method, explicit: origin === 'menu' || origin === 'fsw', byText: origin === 'fsw',
+    }).catch(() => ({ redo: false }));
+    memeRecent.set(jid, [...(memeRecent.get(jid) || []), meme.file].slice(-30));
+    if (memeRecent.size > 500) memeRecent.delete(memeRecent.keys().next().value);
+
+    const sourceLabel = meme.source === 'melhoresmemes' ? 'Melhores Memes' : 'Myinstants';
+    const where = media.isVideo ? 'no vídeo' : 'na foto';
+    let how;
+    if (origin === 'menu') how = `🎵 *Som escolhido:* ${meme.title} (${opusResult.seconds}s, ${sourceLabel})`;
+    else if (origin === 'ai') how = `✨ *Sugestão da IA:* ${meme.title} (${opusResult.seconds}s, ${sourceLabel})${seen ? `\n_Vi ${where}: ${seen}._` : ''}`;
+    else if (origin === 'random') how = `🎲 *Sorteado:* ${meme.title} (${opusResult.seconds}s, ${sourceLabel})`;
+    else if (origin === 'fsw') how = method === 'random'
+      ? `🔎 Não achei um som parecido com "*${query}*"; usei um aleatório: *${meme.title}* (${opusResult.seconds}s, ${sourceLabel}).`
+      : `🔎 *Som para "${query}":* ${meme.title} (${opusResult.seconds}s, ${sourceLabel})\n_${method === 'ai' ? 'Escolhido pela IA' : 'Escolhido por palavras-chave'}._`;
+    else how = `🎵 ${meme.title} (${opusResult.seconds}s, ${sourceLabel})`;
+    const tips = [`${prefix}fsa abre o menu de sons de novo`, `${prefix}fsw texto acha pelo nome`, `responda 👍 ou 👎 para eu aprender o gosto do grupo`];
+    if (learned.redo) tips.unshift('anotei que o anterior não agradou');
+    await sendSafe(activeSock, jid, { text: `${how}\n_${tips.join(' · ')}._` }, rawMsg).catch(() => {});
+    state.messagesHandled += 1;
+    emitLog('BOT', `Figurinha com som de meme (${origin}${media.isVideo ? '/vídeo' : ''}): ${meme.title} [${meme.source}].`);
+    notifyState();
+    await rewardMedia(activeSock, jid, rawMsg, sender, 'soundSticker', config);
+    await publishToChannels(activeSock, {
+      kind: 'sound_sticker',
+      config,
+      rawMsg,
+      jid,
+      sendContent: async targetJid => sendNativeSoundSticker(activeSock, targetJid, { webpBuffer, opusResult }),
+    });
+  }
+
+  /** !fsw: a pessoa escreveu o som que quer; a IA (ou as palavras-chave) escolhe entre os candidatos. */
+  async function sendMemeSoundSticker(activeSock, jid, rawMsg, { mediaTarget, query, config, sender, stickerCaption, stickerMeta }) {
+    const { items } = await memes.ensure();
+    const tasteProfile = await taste.profile(jid).catch(() => null);
+    const tasteForChoice = tasteProfile ? { avoid: tasteProfile.avoid, scores: tasteProfile.scores, note: taste.describe(tasteProfile) } : null;
+    const media = await prepareMemeMedia(activeSock, mediaTarget);
+    const choice = await memeMatcher.choose({ image: null, text: query, isVideo: media.isVideo, items, settings: config.settings, allowAi: hasLlmProvider(config.settings), recentFiles: [], taste: tasteForChoice });
+    await deliverMemeSticker(activeSock, jid, rawMsg, { item: choice.item, media, mediaTarget, config, sender, stickerCaption, stickerMeta, origin: 'fsw', query, method: choice.method, mood: choice.analysis?.mood || null });
+  }
+
+  /** !fsa: abre o menu de sons para a mídia enviada (sugestões da IA primeiro, quando há chave com visão). */
+  async function openSoundMenu(activeSock, jid, rawMsg, { mediaTarget, config, sender }) {
+    const prefix = config.settings.prefix;
+    const { items, source } = await memes.ensure();
+    const media = await prepareMemeMedia(activeSock, mediaTarget);
+    const suggestion = await suggestSounds({ jid, frame: media.frame, isVideo: media.isVideo, items, config, sender }).catch(() => ({ files: [], seen: null }));
+    const tasteProfile = await taste.profile(jid).catch(() => null);
+    const session = soundMenu.open(jid, sender.id, {
+      mediaTarget, items, suggested: suggestion.files, avoid: tasteProfile?.avoid || [], favorites: tasteProfile?.favorites || [],
+      title: media.isVideo ? 'Sons para o seu vídeo' : 'Sons para a sua foto',
+    });
+    session.media = media;
+    session.seen = suggestion.seen || null;
+    session.mood = suggestion.mood || null;
+    let intro = '';
+    if (suggestion.seen) intro = `👀 Vi ${media.isVideo ? 'no vídeo' : 'na foto'}: _${suggestion.seen}_.\n`;
+    else if (source === 'fallback') intro = '_Sites de som fora do ar: mostrando a lista reserva._\n';
+    await sendSafe(activeSock, jid, { text: intro + soundMenu.render(session, { prefix, strict: isStrict(config) }) }, rawMsg);
+    state.messagesHandled += 1;
+    emitLog('BOT', `Menu de sons aberto (${items.length} sons${suggestion.files.length ? ', ' + suggestion.files.length + ' sugestões da IA' : ''}).`);
+    notifyState();
+  }
+
+  /** Trata "!fsa 3", "!fsa mais", "!fsa buscar gato", "!fsa sorteio", "!fsa ia" com um menu aberto. Devolve true se tratou. */
+  async function handleSoundMenuCommand(activeSock, jid, rawMsg, { command, config, sender, stickerCaption, stickerMeta, gate, working }) {
+    const prefix = config.settings.prefix;
+    const session = soundMenu.get(jid, sender.id);
+    if (!session) return false;
+    const respond = text => sendSafe(activeSock, jid, { text }, rawMsg);
+    const show = () => respond(soundMenu.render(session, { prefix, strict: isStrict(config) }));
+
+    if (command.kind === 'next') { soundMenu.next(session); await show(); return true; }
+    if (command.kind === 'prev') { soundMenu.prev(session); await show(); return true; }
+    if (command.kind === 'all') { soundMenu.clearSearch(session); await show(); return true; }
+    if (command.kind === 'cancel') { soundMenu.close(jid, sender.id); await respond('Menu de sons fechado. Mande outra foto ou vídeo com *' + prefix + 'fsa* quando quiser.'); return true; }
+    if (command.kind === 'search') {
+      const found = soundMenu.search(session, command.query);
+      if (!found) await respond(`Não achei nenhum som com "*${command.query}*". Tente outra palavra (ex.: risada, gato, explosão, funk), *${prefix}fsa todos* para a lista completa ou *${prefix}fsa sorteio*.`);
+      else await show();
+      return true;
+    }
+
+    let item = null;
+    let origin = 'menu';
+    if (command.kind === 'pick') {
+      item = soundMenu.pick(session, command.number);
+      if (!item) { await respond(`Não existe o número *${command.number}* nesta lista (1 a ${session.list.length}). Veja a página com *${prefix}fsa mais* ou *${prefix}fsa voltar*.`); return true; }
+    } else if (command.kind === 'random') {
+      const avoid = new Set((await taste.profile(jid).catch(() => null))?.avoid || []);
+      const pool = session.items.filter(entry => !avoid.has(entry.file));
+      item = memes.pick(pool.length ? pool : session.items, jid);
+      origin = 'random';
+    } else if (command.kind === 'ai') {
+      if (!session.suggestedCount) { await respond(`Não tenho sugestão da IA para esta mídia${hasVisionProvider(config.settings) ? ' (cota do dia esgotada ou a IA não conseguiu ver a imagem)' : ' (nenhuma chave de IA com visão configurada)'}. Escolha um número ou use *${prefix}fsa sorteio*.`); return true; }
+      item = session.items[0];
+      origin = 'ai';
+    } else {
+      return false;
+    }
+
+    if (!(await gate('soundSticker'))) return true;
+    await working('recording');
+    soundMenu.close(jid, sender.id);
+    await deliverMemeSticker(activeSock, jid, rawMsg, {
+      item, media: session.media, mediaTarget: session.mediaTarget, config, sender, stickerCaption, stickerMeta, origin, seen: session.seen, mood: session.mood,
+    });
+    return true;
+  }
+
+  /**
+   * !p com mídia: quando a pergunta pede foto/imagem, envia uma foto livre (Wikipédia/Commons);
+   * quando pede vídeo, procura um link público e usa o download do !b. Caso contrário, só texto.
+   */
+  async function searchMediaFor(activeSock, jid, rawMsg, { query, config, answerText }) {
+    const wantsVideo = /\b(v[íi]deo|videos?|clipe|trailer|filme|shorts?|reels?|tiktok)\b/i.test(query);
+    const image = detectImageRequest(query);
+    if (!wantsVideo && !image.wants) return false;
+    if (image.wants && !wantsVideo) {
+      const found = await findImage(image.subject || query).catch(() => null);
+      if (!found) return false;
+      await sendSafe(activeSock, jid, { image: found.buffer, mimetype: found.mime, caption: `${answerText}\n\n_📷 ${found.credit}_`.slice(0, 1024) }, rawMsg);
+      return true;
+    }
+    // Vídeo: procura um link de plataforma nos resultados da pesquisa e baixa com o !b.
+    if (!isCommandActive(config, 'b', 'download')) return false;
+    const subject = query.replace(/\b(v[íi]deo|videos?|clipe|trailer|de|do|da|sobre|me\s+(mostra|manda|envia|traz))\b/gi, ' ').replace(/\s+/g, ' ').trim() || query;
+    const results = await searchWebResults(`${subject} vídeo youtube`, { braveKey: config.settings.braveKey }).catch(() => []);
+    const link = results.map(item => item.url).find(url => isPlatformUrl(url));
+    if (!link) return false;
+    const clip = await downloadVideo(link, { prefix: config.settings.prefix, cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }).catch(() => null);
+    if (!clip) return false;
+    await sendSafe(activeSock, jid, { video: clip.buffer, mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4', caption: `${answerText}\n\n_🎬 ${clip.title || clip.platform}_`.slice(0, 1024) }, rawMsg);
+    return true;
+  }
   async function processIncomingMessage(activeSock, rawMsg) {
     const jid = rawMsg?.key?.remoteJid;
     if (!jid || isJidBroadcast(jid) || isJidStatusBroadcast(jid) || isJidNewsletter(jid)) return;
@@ -1002,6 +1348,23 @@ export function createWhatsAppController({
     let parsed = parseCommandText(config.settings.prefix, extracted.text);
     let fromNatural = false;
 
+    // Reação a uma figurinha de meme: "👍"/"👎"/"gostei"/"ruim" respondendo à figurinha do bot ensina o gosto.
+    if (!parsed && isModuleOn(config, 'multimedia')) {
+      const quotedId = rawMsg.message?.extendedTextMessage?.contextInfo?.stanzaId;
+      const verdict = quotedId && sentIds.has(quotedId) ? parseReaction(extracted.text) : null;
+      if (verdict) {
+        markProcessed();
+        if (await taste.react(jid, verdict, stickerSounds.get(quotedId) || null).catch(() => false)) {
+          try { await activeSock.sendMessage(jid, { react: { text: verdict === 'like' ? '🧠' : '📝', key: rawMsg.key } }); } catch {}
+          emitLog('AI', `Gosto do grupo atualizado (${verdict}).`);
+        }
+        return;
+      }
+    }
+    // Menu de sons aberto: fora do modo "só comandos", um número solto ("3") também escolhe o som.
+    if (!parsed && !isStrict(config) && /^\d{1,3}$/.test(extracted.text.trim()) && soundMenu.get(jid, sender.id) && isModuleOn(config, 'multimedia')) {
+      parsed = { name: 'fsa', args: extracted.text.trim(), text: `${config.settings.prefix}fsa ${extracted.text.trim()}` };
+    }
     // Resposta de jogo sem prefixo: só quando o dono permite (ou fora do modo "só comandos").
     if (!parsed && freeGameAnswers(config) && games.active(jid) && isModuleOn(config, 'games')) {
       const outcome = games.answer(jid, { id: sender.id, name: sender.name }, extracted.text);
@@ -1077,6 +1440,8 @@ export function createWhatsAppController({
 
     // Por padrão a figurinha sai limpa, sem texto escrito por cima (ajustável no painel).
     const overlayOn = config.settings.stickerTextOverlay === true;
+    // Enquadramento 512×512: 'contain' (inteira, padrão do WhatsApp) ou 'cover' (cheia, recortada).
+    const fitOptions = { fit: config.settings.stickerFit === 'cover' ? 'cover' : 'contain' };
     const stickerMeta = { packName: config.settings.name, author: config.settings.author };
     const requestedCaption = fromNatural ? stickerCaptionFromRequest(extracted.text) : parsed.args;
     const stickerCaption = overlayOn ? requestedCaption : '';
@@ -1124,6 +1489,7 @@ export function createWhatsAppController({
           }
           if (!(await gate('ai'))) return;
           if (await handleMemoryCommand(activeSock, jid, rawMsg, { question, config, sender, isGroup })) return;
+          if (await handleImageRequest(activeSock, jid, rawMsg, { question, config, sender })) return;
           await working('composing');
           const answer = await askAssistant({
             question,
@@ -1155,8 +1521,10 @@ export function createWhatsAppController({
           }
           if (!(await gate('search'))) return;
           await working('composing');
+          const wantsFull = /\s(completo|completa|links?|fontes)\s*$/i.test(parsed.args);
+          if (wantsFull) parsed.args = parsed.args.replace(/\s(completo|completa|links?|fontes)\s*$/i, '').trim();
           const query = buildResearchQuery(parsed.args, topicByJid.get(jid) || []);
-          const useAi = config.settings.aiEnabled !== false && config.settings.aiAutoSearch !== false;
+          const useAi = !wantsFull && config.settings.aiEnabled !== false && config.settings.aiAutoSearch !== false;
 
           let answer = null;
           if (useAi) {
@@ -1173,9 +1541,26 @@ export function createWhatsAppController({
           topics.push(query.slice(0, 60));
           topicByJid.set(jid, topics.slice(-4));
 
-          await sendSafe(activeSock, jid, { text: answer }, rawMsg);
+          // Resposta curta da IA (quando há chave) + foto/vídeo quando a pergunta pede.
+          let shortAnswer = null;
+          if (useAi && hasLlmProvider(config.settings)) {
+            try {
+              const llm = await askLlm({
+                prompt: `Pergunta: ${parsed.args}\n\nResultados de pesquisa (use só como base; não cite links nem sites):\n${String(answer).slice(0, 2500)}`,
+                system: chatSystemPrompt({ name: config.settings.name, author: config.settings.author, prefix: config.settings.prefix }),
+                settings: config.settings,
+                maxTokens: 320,
+                temperature: 0.4,
+                timeoutMs: 20_000,
+              });
+              if (llm?.text) shortAnswer = tidyChatReply(llm.text, 900);
+            } catch {}
+          }
+          const sentMedia = await searchMediaFor(activeSock, jid, rawMsg, { query: parsed.args, config, answerText: shortAnswer || `🔎 *${parsed.args}*` }).catch(() => false);
+          if (!sentMedia) await sendSafe(activeSock, jid, { text: shortAnswer ? `${shortAnswer}\n\n_Fontes: ${config.settings.prefix}p ${parsed.args} completo mostra os links._` : answer }, rawMsg);
+          else if (!shortAnswer) await sendSafe(activeSock, jid, { text: answer }, rawMsg).catch(() => {});
           state.messagesHandled += 1;
-          emitLog('BOT', `Pesquisa IA enviada (${query.slice(0, 32)})`);
+          emitLog('BOT', `Pesquisa enviada (${query.slice(0, 32)})${sentMedia ? ' + mídia' : ''}${shortAnswer ? ' + resumo IA' : ''}`);
           notifyState();
           return;
         }
@@ -1245,7 +1630,7 @@ export function createWhatsAppController({
           }
           if (!(await gate('sticker'))) return;
           const imgBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
-          const sticker = await makeSticker(imgBuffer, stickerCaption, stickerMeta);
+          const sticker = await makeSticker(imgBuffer, stickerCaption, stickerMeta, fitOptions);
           await sendSafe(activeSock, jid, { sticker, isAnimated: false }, rawMsg);
           state.messagesHandled += 1;
           emitLog('BOT', 'Figurinha com autoria enviada.');
@@ -1292,7 +1677,7 @@ export function createWhatsAppController({
             const animated = await makeAnimatedSticker(
               videoBuffer,
               { ...stickerMeta, soundSha256: opusResult?.sha256Base64 },
-              { maxSeconds: clipSeconds, allowSoundLimit: true }
+              { maxSeconds: clipSeconds, allowSoundLimit: true, ...fitOptions }
             );
             const autoCut = !range && (declaredSec > 10.5 || original.length > DIRECT_VIDEO_BYTES);
             const cutNote = range
@@ -1349,36 +1734,57 @@ export function createWhatsAppController({
           return;
         }
 
-        if (featureName === 'fsa') {
-          if (mediaTarget?.kind !== 'image') {
+        if (featureName === 'fsa' || featureName === 'fsw') {
+          const mode = featureName;
+          const prefix = config.settings.prefix;
+          const query = mode === 'fsw' ? (parsed.args || '').trim() : '';
+          const reaction = mode === 'fsa' ? parseReaction(parsed.args) : null;
+          if (reaction) {
+            const ok = await taste.react(jid, reaction).catch(() => false);
+            await sendSafe(activeSock, jid, { text: ok ? (reaction === 'like' ? '👍 Anotado! Vou puxar mais sons nessa linha aqui.' : '👎 Anotado! Vou evitar esse som e esse estilo aqui.') : 'Ainda não mandei nenhum som nesta conversa para avaliar.' }, rawMsg);
+            return;
+          }
+          if (mode === 'fsa') {
+            // Com um menu aberto, "!fsa 3", "!fsa mais", "!fsa buscar x", "!fsa sorteio" e "!fsa ia" operam o menu.
+            const command = parseMenuCommand(parsed.args);
+            if (command.kind !== 'open' && !(command.kind === 'unknown' && extracted.mediaTarget)) {
+              if (await handleSoundMenuCommand(activeSock, jid, rawMsg, { command, config, sender, stickerCaption, stickerMeta, gate, working })) return;
+              if (command.kind !== 'unknown') {
+                await sendSafe(activeSock, jid, { text: `Não há menu de sons aberto para você aqui (ele dura 10 minutos). Envie ou responda a uma *foto ou vídeo* com *${prefix}fsa* para abrir um novo.` }, rawMsg);
+                return;
+              }
+            }
+          }
+          if (mode === 'fsw' && query.length < 2) {
             await sendSafe(activeSock, jid, {
-              text: `🎲 *${config.settings.prefix}fsa* = figurinha com um *áudio de meme aleatório*.\n\nEnvie, encaminhe ou responda a uma *foto* com *${config.settings.prefix}fsa* e eu sorteio um som do Myinstants para ela.`,
+              text: `🔎 *${prefix}fsw* = figurinha com um *som de meme parecido com o que você escrever*.\n\nEnvie, encaminhe ou responda a uma *foto ou vídeo* com *${prefix}fsw risada de bebê* (ou "gato assustado", "tiro", "sad violin"…) e eu acho o som mais parecido e coloco na figurinha.`,
             }, rawMsg);
+            return;
+          }
+          if (mediaTarget?.kind !== 'image' && mediaTarget?.kind !== 'video') {
+            await sendSafe(activeSock, jid, {
+              text: mode === 'fsa'
+                ? `🎵 *${prefix}fsa* = figurinha com um *som de meme que você escolhe no menu*.\n\nEnvie, encaminhe ou responda a uma *foto ou vídeo* com *${prefix}fsa*: eu mostro a lista de sons (Myinstants + Melhores Memes) e você escolhe com *${prefix}fsa 3*. Com chave de IA, as sugestões para a sua mídia vêm primeiro.`
+                : `Envie, encaminhe ou responda a uma *foto ou vídeo* junto com *${prefix}fsw ${query}*.`,
+            }, rawMsg);
+            return;
+          }
+          if (mediaTarget.kind === 'video') {
+            const declaredSec = Number(mediaTarget.media?.seconds || 0);
+            if (declaredSec > 0 && declaredSec > 60 * 10) {
+              await sendSafe(activeSock, jid, { text: `Esse vídeo é longo demais (${formatClock(declaredSec)}). Envie um trecho de até alguns minutos; eu uso os primeiros 10s.` }, rawMsg);
+              return;
+            }
+          }
+          if (mode === 'fsa') {
+            // Abrir o menu não gasta o intervalo da figurinha; a escolha é que gasta.
+            await working('composing');
+            await openSoundMenu(activeSock, jid, rawMsg, { mediaTarget, config, sender });
             return;
           }
           if (!(await gate('soundSticker'))) return;
           await working('recording');
-          const imgBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
-          const meme = await memes.randomAudio(jid);
-          const opusResult = await encodeOggOpusForSoundSticker(meme.mp3, { ext: 'mp3', maxSeconds: 9.9 });
-          if (!opusResult) throw new Error('Não consegui converter o áudio do meme. Confira o FFmpeg no PC.');
-          const animImg = await makeAnimatedCardFromImage(imgBuffer, stickerCaption, { ...stickerMeta, soundSha256: opusResult.sha256Base64 });
-          await sendNativeSoundSticker(activeSock, jid, { webpBuffer: animImg, opusResult, quoted: rawMsg });
-          const pool = meme.source === 'fallback' ? 'lista reserva' : `${meme.total} sons do Myinstants`;
-          await sendSafe(activeSock, jid, {
-            text: `🎲 *Áudio aleatório:* ${meme.title} (${opusResult.seconds}s)\n_Sorteado entre ${pool}. Não gostou? Mande ${config.settings.prefix}fsa de novo para outro som._`,
-          }, rawMsg).catch(() => {});
-          state.messagesHandled += 1;
-          emitLog('BOT', `Figurinha com áudio aleatório enviada: ${meme.title} (${meme.file}).`);
-          notifyState();
-          await rewardMedia(activeSock, jid, rawMsg, sender, 'soundSticker', config);
-          await publishToChannels(activeSock, {
-            kind: 'sound_sticker',
-            config,
-            rawMsg,
-            jid,
-            sendContent: async targetJid => sendNativeSoundSticker(activeSock, targetJid, { webpBuffer: animImg, opusResult }),
-          });
+          await sendMemeSoundSticker(activeSock, jid, rawMsg, { mediaTarget, query, config, sender, stickerCaption, stickerMeta });
           return;
         }
         if (featureName === 'fst') {
@@ -1414,10 +1820,10 @@ export function createWhatsAppController({
           let stickerBuf;
           if (explicitMedia?.kind === 'image') {
             const imgBuffer = await downloadBoundedMedia(activeSock, explicitMedia, 5 * 1024 * 1024);
-            stickerBuf = await makeAnimatedCardFromImage(imgBuffer, writtenText, soundMeta);
+            stickerBuf = await makeAnimatedCardFromImage(imgBuffer, writtenText, soundMeta, fitOptions);
           } else if (explicitMedia?.kind === 'video') {
             const videoBuffer = await downloadBoundedMedia(activeSock, explicitMedia, 15 * 1024 * 1024);
-            stickerBuf = await makeAnimatedSticker(videoBuffer, soundMeta, { maxSeconds: 10, allowSoundLimit: true });
+            stickerBuf = await makeAnimatedSticker(videoBuffer, soundMeta, { maxSeconds: 10, allowSoundLimit: true, ...fitOptions });
           } else if (overlayOn) {
             stickerBuf = await makeAnimatedTextSticker(parsed.args, soundMeta);
           } else {
@@ -1449,7 +1855,7 @@ export function createWhatsAppController({
           }
           if (!(await gate('soundSticker'))) return;
           const videoBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 15 * 1024 * 1024);
-          const animated = await makeAnimatedSticker(videoBuffer, stickerMeta, { maxSeconds: 10 });
+          const animated = await makeAnimatedSticker(videoBuffer, stickerMeta, { maxSeconds: 10, ...fitOptions });
           await sendSafe(activeSock, jid, { sticker: animated, isAnimated: true }, rawMsg);
           const extractedAudio = await extractVideoAudio(videoBuffer, { maxSeconds: 10 }).catch(() => null);
           if (extractedAudio) {
@@ -1568,6 +1974,7 @@ export function createWhatsAppController({
 
     sock = activeSock;
     activeSock.ev.on('creds.update', saveCreds);
+    activeSock.ev.on('group-participants.update', event => { void handleParticipants(activeSock, event).catch(() => {}); });
 
     activeSock.ev.on('connection.update', async update => {
       if (sock !== activeSock) return;
@@ -1608,6 +2015,8 @@ export function createWhatsAppController({
         state.lastError = null;
         emitLog('OK', `WhatsApp conectado${state.phone ? ' (' + state.phone + ')' : ''}!`);
         notifyState();
+        // Aviso de atualização (se o núcleo acabou de ser atualizado) — depois que a conexão abre.
+        setTimeout(() => { void announceUpdateIfPending(activeSock).catch(() => {}); }, 2500);
       }
 
       if (connection === 'close') {
@@ -1778,5 +2187,6 @@ export function createWhatsAppController({
     getStore: () => store,
     getMemes: () => memes,
     getAiMemory: () => aiMemory,
+    getTaste: () => taste,
   };
 }

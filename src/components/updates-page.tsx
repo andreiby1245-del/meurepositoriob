@@ -7,7 +7,9 @@ import { Toggle } from './ui';
 type Feed = { version: string; notes?: string; files: Array<{ name: string; sha: string; size: number }> };
 
 const NEW_COMMANDS: Array<[string, string]> = [
-  ['fsa', 'Foto + áudio de meme aleatório do Myinstants; o bot avisa qual som saiu.'],
+  ['fsa', 'Foto ou vídeo + menu numerado de sons (Myinstants e Melhores Memes): escolha com fsa 3, filtre com fsa buscar gato, ou fsa sorteio.'],
+  ['fsw texto', 'Foto ou vídeo + som de meme parecido com o texto escrito.'],
+  ['ia me mostra uma foto de …', 'A IA busca uma foto livre (Wikipédia/Commons) e envia com legenda.'],
   ['ia lembre que …', 'Ensina um fato à IA daquele grupo; “ia esqueça” apaga.'],
   ['rank', 'Ranking de pontos do grupo (ou “rank geral” para todos os chats).'],
   ['pontos', 'Perfil: pontos, nível e quanto resta de IA no dia.'],
@@ -17,6 +19,8 @@ const NEW_COMMANDS: Array<[string, string]> = [
   ['conta', 'Conta de cabeça contra o relógio.'],
   ['numero', 'Adivinhe o número secreto.'],
   ['anagrama', 'Desembaralhe a palavra.'],
+  ['bemvindo', 'Sauda quem entra no grupo (automático).'],
+  ['avisodeatualizacao', 'Avisa os grupos quando o bot é atualizado (automático).'],
   ['r', 'Responde ao jogo em andamento — ex.: r b.'],
   ['parar', 'Encerra o jogo em andamento.'],
 ];
@@ -184,6 +188,13 @@ export function UpdatesPage({ w, mutate, busy }: { w: Workspace; mutate: Mutate;
               </div>
               <Toggle checked={s.stickerTextOverlay === true} disabled={busy} label="Texto na figurinha" onChange={() => void save({ stickerTextOverlay: s.stickerTextOverlay !== true })} />
             </div>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <strong>Figurinha cheia (recortada)</strong>
+                <p className={`mt-0.5 text-[12px] leading-relaxed ${muted}`}>Desligado (padrão): foto/vídeo inteiro no quadro 512×512, com sobras transparentes. Ligado: preenche o quadro, recortando as pontas de retratos e paisagens.</p>
+              </div>
+              <Toggle checked={s.stickerFit === 'cover'} disabled={busy} label="Figurinha cheia" onChange={() => void save({ stickerFit: s.stickerFit === 'cover' ? 'contain' : 'cover' })} />
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {([['aiDaily', 'Perguntas de IA por pessoa/dia'], ['visionDaily', 'Narrações por pessoa/dia']] as const).map(([key, label]) => (
                 <label key={key} className={`block text-[11px] uppercase tracking-wide ${muted}`}>
@@ -196,7 +207,7 @@ export function UpdatesPage({ w, mutate, busy }: { w: Workspace; mutate: Mutate;
             </div>
             <p className={`text-[12px] leading-relaxed ${muted}`}>
               0 = sem limite. O bot mostra o contador em cada resposta, avisa quando faltam 3 e informa quando renova.
-              As chaves gratuitas (Groq ou Google Gemini) são coladas no painel do PC, em <b className="text-[var(--text)]">Intervalos &amp; IA grátis</b> — elas ficam só no seu computador.
+              As chaves gratuitas (Groq, Google Gemini, OpenRouter, NVIDIA NIM, Mistral ou SambaNova) são coladas no painel do PC, em <b className="text-[var(--text)]">Intervalos &amp; IA grátis</b> — elas ficam só no seu computador.
             </p>
           </div>
         </section>

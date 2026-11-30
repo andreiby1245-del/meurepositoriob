@@ -28,6 +28,7 @@ export type WhatsAppController = {
   getStore: () => unknown;
   getMemes: () => unknown;
   getAiMemory: () => unknown;
+  getTaste: () => unknown;
 };
 
 export function parseCommandText(prefix: string, rawText: string): { name: string; args: string; text: string } | null;
@@ -46,6 +47,8 @@ export function createWhatsAppController(options: {
   visionDescriber?: (input: { image: Buffer; settings: Record<string, unknown>; hint?: string }) => Promise<{ line: string; provider?: string } | null>;
   /** Armazenamento do ranking já criado (o painel local injeta o dele). */
   store?: unknown;
+  /** Escolhedor de som para o !fsa (injetável em testes). */
+  memeMatcher?: unknown;
   /** Pasta onde o ranking e os limites diários são gravados. Sem ela, ficam só em memória. */
   dataDir?: string;
 }): WhatsAppController;

@@ -23,6 +23,7 @@ function extraSettings(s: Partial<BotSettings>, fallback: Partial<BotSettings>) 
     smartVoice: typeof s.smartVoice === 'boolean' ? s.smartVoice : fallback.smartVoice !== false,
     smartVoicePreset: VOICE_IDS.includes(s.smartVoicePreset as VoicePreset) ? (s.smartVoicePreset as VoicePreset) : (fallback.smartVoicePreset ?? 'fun'),
     stickerTextOverlay: typeof s.stickerTextOverlay === 'boolean' ? s.stickerTextOverlay : fallback.stickerTextOverlay === true,
+    stickerFit: s.stickerFit === 'cover' || s.stickerFit === 'contain' ? s.stickerFit : (fallback.stickerFit === 'cover' ? 'cover' : 'contain'),
     pointsNotify: notify,
     strictCommands: typeof s.strictCommands === 'boolean' ? s.strictCommands : fallback.strictCommands !== false,
     gameAnswersWithoutPrefix: typeof s.gameAnswersWithoutPrefix === 'boolean' ? s.gameAnswersWithoutPrefix : fallback.gameAnswersWithoutPrefix === true,
