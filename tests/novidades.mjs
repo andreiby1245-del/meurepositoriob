@@ -1072,7 +1072,7 @@ let passed = 0; const ok = name => { passed++; console.log('  ✓', name); };
   const before = sent.length;
   ev.emit('group-participants.update', { id: '120363000000000001@g.us', participants: ['5511933334444@s.whatsapp.net'], action: 'add' }); await sleep(250);
   const welcome = sent.slice(before).find(m => m.jid === '120363000000000001@g.us');
-  assert(welcome && /Resenha/.test(welcome.content.text) && Array.isArray(welcome.content.mentions) && welcome.content.mentions[0] === '5511933334444@s.whatsapp.net' && /@5511933334444/.test(welcome.content.text), JSON.stringify(sent.slice(before)));
+  assert(welcome && /Resenha/.test(welcome.content.caption || welcome.content.text) && Array.isArray(welcome.content.mentions) && welcome.content.mentions[0] === '5511933334444@s.whatsapp.net' && /@5511933334444/.test(welcome.content.caption || welcome.content.text) && Buffer.isBuffer(welcome.content.image), JSON.stringify(sent.slice(before)).slice(0, 200));
   ev.emit('group-participants.update', { id: '120363000000000001@g.us', participants: ['5511933335555@s.whatsapp.net'], action: 'add' }); await sleep(250);
   assert.equal(sent.length, before + 1, 'segunda entrada em menos de 8 s é silenciada (anti-spam)');
   ev.emit('group-participants.update', { id: '120363000000000001@g.us', participants: ['x'], action: 'remove' }); await sleep(100);
@@ -1142,6 +1142,84 @@ let passed = 0; const ok = name => { passed++; console.log('  ✓', name); };
     await ctl2.disconnect();
   } finally { if (previous === undefined) delete process.env.BMAX_UPDATED_FROM; else process.env.BMAX_UPDATED_FROM = previous; }
   ok('aviso de atualização: fallback pelo manifesto quando a versão antiga não gravou; silêncio sem marca');
+}
+let seqN = 0;
+// 24) 2.8.0: !fsw com link, cadeia de APIs de pesquisa, tempos no !ping, cartão de boas-vindas, cache de sons
+{
+  const { resolveSoundLink } = await import(bot('memes.mjs'));
+  const { searchApiResults, searchWebResults } = await import(bot('search.mjs'));
+  const { stickerTimings, makeSticker } = await import(bot('media.mjs'));
+  const { buildWelcomeImage } = await import(bot('greeter.mjs'));
+  const linkFetch = async url => { const u = String(url);
+    if (u.includes('myinstants.com/pt/instant/vine-boom-meme-7639/')) return new Response('<button onclick="play(\'/media/sounds/vine-boom-meme.mp3\', \'l\', \'x\')"></button><a class="instant-link link-secondary">Vine Boom (meme)</a>', { status: 200 });
+    if (u.includes('melhoresmemes.com/post/bora-bill')) return new Response('<h1 class="titulo mb-0">Bora Bill</h1><audio><source src="https://i.melhoresmemes.com/audios/bora-bill.ogg"></audio>', { status: 200 });
+    return new Response('', { status: 404 }); };
+  const l1 = await resolveSoundLink('https://www.myinstants.com/pt/instant/vine-boom-meme-7639/', linkFetch);
+  assert.deepEqual([l1.title, l1.file, l1.source, l1.ext], ['Vine Boom (meme)', 'vine-boom-meme.mp3', 'myinstants', 'mp3']);
+  const l2 = await resolveSoundLink('https://www.myinstants.com/media/sounds/dun-dun.mp3', linkFetch); assert.equal(l2.file, 'dun-dun.mp3');
+  const l3 = await resolveSoundLink('https://melhoresmemes.com/post/bora-bill', linkFetch); assert.deepEqual([l3.title, l3.source, l3.ext, l3.url], ['Bora Bill', 'melhoresmemes', 'ogg', 'https://i.melhoresmemes.com/audios/bora-bill.ogg']);
+  assert.equal(await resolveSoundLink('https://youtube.com/watch?v=1', linkFetch), null);
+  assert.equal(await resolveSoundLink('não é link', linkFetch), null);
+
+  const apiFetch = async (url) => { const u = String(url);
+    if (u.includes('api.search.brave.com')) return new Response('{}', { status: 500 });
+    if (u.includes('api.tavily.com')) return new Response(JSON.stringify({ results: [{ title: 'Tavily r1', url: 'https://t1.com/a', content: 'desc t1' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (u.includes('google.serper.dev')) return new Response(JSON.stringify({ organic: [{ title: 'Serper r1', link: 'https://s1.com/b', snippet: 'desc s1' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    throw new Error('sem rede'); };
+  const fj = async (url) => (await apiFetch(url)).json();
+  assert.deepEqual((await searchApiResults('teste', { braveKey: 'b', tavilyKey: 'tv' }, fj)).map(r => r.title), ['Tavily r1'], 'Brave fora → Tavily');
+  assert.deepEqual((await searchApiResults('teste', { serperKey: 'sp' }, fj)).map(r => [r.title, r.url]), [['Serper r1', 'https://s1.com/b']]);
+  assert.equal((await searchApiResults('teste', {}, fj)).length, 0);
+  // searchWebResults: sem rede de raspagem, a API vem primeiro
+  const offline = async (url) => { if (String(url).includes('api.tavily.com')) return apiFetch(url); throw new Error('sem rede'); };
+  const realFetch = globalThis.fetch; globalThis.fetch = offline;
+  try { const r = await searchWebResults('teste', { tavilyKey: 'tv' }); assert.deepEqual(r.map(x => x.title), ['Tavily r1'], 'API entra antes da raspagem: ' + JSON.stringify(r)); } finally { globalThis.fetch = realFetch; }
+
+  stickerTimings.record('!f', 100); stickerTimings.record('!f', 300);
+  const photo = await sharp({ create: { width: 300, height: 200, channels: 3, background: { r: 1, g: 2, b: 3 } } }).jpeg().toBuffer();
+  await makeSticker(photo, '', { packName: 'B', author: 'A' });
+  const f = stickerTimings.summary().find(s => s.kind === '!f'); assert(f && f.count >= 3 && f.avg >= 0 && f.last >= 0, JSON.stringify(stickerTimings.summary()));
+  const img = await buildWelcomeImage({ groupName: 'Resenha', botName: 'Bmax 2.0', prefix: '!' }); const m = await sharp(img).metadata();
+  assert.deepEqual([m.format, m.width, m.height], ['png', 1024, 512]); assert.equal(await buildWelcomeImage({ groupName: 'Resenha' }), img, 'cartão em cache por grupo');
+
+  // Fluxo: !fsw com link do Myinstants + !ping com tempos + boas-vindas com imagem
+  const { createWhatsAppController } = await import(bot('wa-client.mjs')); const { createMemeCatalog } = await import(bot('memes.mjs')); const { createDataStore } = await import(bot('store.mjs'));
+  const { spawnSync } = await import('node:child_process'); const ff = process.env.FFMPEG_PATH || 'ffmpeg';
+  if (spawnSync(ff, ['-version'], { stdio: 'ignore' }).status !== 0) { console.log('  – fluxo !fsw com link: PULADO (sem FFmpeg)'); }
+  else {
+    const dir = await mkdtemp(join(tmpdir(), 'bmax-28-')); const mp3File = join(dir, 'm.mp3');
+    assert.equal(spawnSync(ff, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=500:duration=2', '-c:a', 'libmp3lame', '-b:a', '64k', mp3File]).status, 0);
+    const memeMp3 = await readFile(mp3File);
+    const memes = createMemeCatalog({ fetchImpl: async () => new Response(memeMp3, { status: 200 }) });
+    memes.ensure = async () => ({ items: [], source: 'cache' });
+    memes.resolveSoundLink = async url => /myinstants\.com/.test(String(url)) ? ({ title: 'Vine Boom (meme)', file: 'vine-boom-meme.mp3', source: 'myinstants', url: 'https://www.myinstants.com/media/sounds/vine-boom-meme.mp3', ext: 'mp3' }) : null;
+    memes.audioFor = async item => ({ ...item, mp3: memeMp3, catalogSource: 'cache' });
+    const cfg = migrateConfig(structuredClone(original)).config; cfg.channels = []; cfg.settings.pointsNotify = 'never'; cfg.settings.aiKeylessFallback = false;
+    cfg.settings.intervals = { ...cfg.settings.intervals, soundSticker: 0 };
+    const ev = new EventEmitter(); const sent = [];
+    const sock = { ev, user: { id: '5511900000000:3@s.whatsapp.net' }, end() {}, logout: async () => {}, groupMetadata: async () => ({ subject: 'Resenha' }), sendMessage: async (jid, c) => { sent.push({ jid, c }); return { key: { id: 'o' + sent.length } }; } };
+    const ctl = createWhatsAppController({ authDir: await mkdtemp(join(tmpdir(), 'a-')), getConfig: () => cfg, socketFactory: async () => sock, store: createDataStore(), memes, mediaDownloader: async () => photo, groupAnnouncements: true, dataDir: dir });
+    await ctl.connect(); ev.emit('connection.update', { connection: 'open' }); await sleep(100);
+    const G = '120363000000000001@g.us';
+    const say = async (text, image = false) => { const before = sent.length; ev.emit('messages.upsert', { type: 'notify', messages: [{ key: { remoteJid: G, id: 'i' + (++seqN), participant: '5511933330001@s.whatsapp.net', fromMe: false }, pushName: 'Nina', messageTimestamp: Math.floor(Date.now() / 1000), message: image ? { imageMessage: { caption: text, mimetype: 'image/jpeg', fileLength: photo.length, fileSha256: 'f' + (++seqN) } } : { conversation: text } }] }); for (let i = 0, last = -1; i < 200; i++) { await sleep(150); if (sent.length > before && sent.length === last) break; last = sent.length; } return sent.slice(before); };
+    const describe = list => list.map(({ c }) => c.text || (c.soundSticker ? '[figurinha com som]' : c.image ? '[imagem] ' + (c.caption || '').split('\n')[0] : '[outro]')).join(' | ');
+    let out = await say('!fsw https://www.myinstants.com/pt/instant/vine-boom-meme-7639/', true);
+    assert(out.some(({ c }) => c.soundSticker), 'sem figurinha: ' + describe(out));
+    assert(out.some(({ c }) => /Som do link:\* Vine Boom \(meme\)/.test(c.text || '')), 'texto: ' + describe(out));
+    out = await say('!fsw https://youtube.com/watch?v=1'); assert(out.length === 1 && /não é de um som que eu reconheça/.test(out[0].c.text), describe(out));
+    out = await say('!fsw'); assert(/link\* de um som do Myinstants/.test(describe(out)), 'ajuda menciona o link: ' + describe(out));
+    out = await say('!ping'); assert(/Pong/.test(describe(out)) && /Tempo das figurinhas \(geração\)/.test(describe(out)) && /!fs\/!fsa\/!fsw\*/.test(describe(out)) && /ms entre sua mensagem/.test(describe(out)), describe(out));
+    const before = sent.length;
+    ev.emit('group-participants.update', { id: G, participants: ['5511933334444@s.whatsapp.net'], action: 'add' }); await sleep(400);
+    const w = sent.slice(before).find(x => x.jid === G);
+    assert(w && w.c.image && Buffer.isBuffer(w.c.image) && /Resenha/.test(w.c.caption) && /@5511933334444/.test(w.c.caption) && w.c.mentions?.[0] === '5511933334444@s.whatsapp.net', JSON.stringify(w && { caption: w.c.caption, mentions: w.c.mentions, image: typeof w.c.image }));
+    cfg.settings.welcomeImage = false; await sleep(8100);
+    const b2 = sent.length; ev.emit('group-participants.update', { id: G, participants: ['5511933335555@s.whatsapp.net'], action: 'add' }); await sleep(400);
+    const w2 = sent.slice(b2).find(x => x.jid === G); assert(w2 && !w2.c.image && /@5511933335555/.test(w2.c.caption || w2.c.text), 'sem imagem quando desligado: ' + JSON.stringify(w2 && Object.keys(w2.c)));
+    await ctl.disconnect();
+    ok('fluxo: !fsw com link (Myinstants) gera a figurinha com aquele som, link inválido explica, !ping traz tempos, boas-vindas com menção + cartão (e sem cartão quando desligado)');
+  }
+  ok('2.8.0: link de som (Myinstants/Melhores Memes), cadeia Brave→Tavily→Serper, tempos das figurinhas, cartão de boas-vindas em cache');
 }
 console.log(`\n${passed} blocos de teste passaram.`);
 process.exit(0);
