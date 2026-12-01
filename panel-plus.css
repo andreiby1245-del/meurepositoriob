@@ -1,0 +1,44 @@
+/* Bmax 2.0 — estilos das páginas Ranking & Jogos, Intervalos & IA grátis e Atualizações. */
+.nav-pill.new{background:#b6ed85;color:#11180f;font-weight:700;animation:plusPulse 1.6s ease-in-out infinite}
+@keyframes plusPulse{0%,100%{opacity:1}50%{opacity:.55}}
+
+.plus-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding:12px 16px;border:1px solid #45653b;border-radius:10px;background:#1c2619;color:#dff3cf;font-size:13px}
+
+.plus-status{padding:11px 13px;border-radius:9px;border:1px solid var(--line);background:#1b1f1c;font-size:13px;line-height:1.5;margin-bottom:10px}
+.plus-status.ok{border-color:#3d5a33;background:#18211a;color:#cfeab9}
+.plus-status.new{border-color:#b6ed85;background:#1f2c1b;color:#e6f7d8}
+.plus-status.wait{border-color:#4a4a35;background:#201f18;color:#e3dcb4}
+.plus-status.err{border-color:#6a3a35;background:#231817;color:#f1c1ba}
+.plus-status a{color:inherit}
+
+.plus-note{margin:10px 0;color:var(--muted);font-size:12px;line-height:1.55}
+.plus-note a{color:#b6ed85}
+.plus-help p{margin:0 0 9px;font-size:13px;line-height:1.55}
+.plus-help p:last-child{margin-bottom:0}
+
+.plus-files{list-style:none;margin:10px 0 0;padding:0;border:1px solid var(--line-soft);border-radius:9px;overflow:hidden;max-height:260px;overflow-y:auto}
+.plus-files li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 11px;font-size:12px;border-bottom:1px solid var(--line-soft)}
+.plus-files li:last-child{border-bottom:0}
+.plus-files span{color:var(--muted);text-align:right}
+
+.plus-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.plus-card{padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.plus-card small{display:block;color:var(--muted);font-size:11px;letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px}
+.plus-card strong{font-size:24px;font-family:var(--mono);color:var(--accent)}
+
+.plus-table-wrap{overflow-x:auto}
+.plus-table{width:100%;border-collapse:collapse;font-size:13px}
+.plus-table th{text-align:left;padding:9px 12px;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line)}
+.plus-table td{padding:9px 12px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+.plus-table tr:last-child td{border-bottom:0}
+.plus-table small{color:var(--faint);font-size:11px}
+.btn.sm{padding:4px 9px;font-size:11px;min-height:0}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+
+.plus-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(10,13,11,.86);backdrop-filter:blur(3px)}
+.plus-overlay-card{max-width:420px;text-align:center;padding:30px 28px;border:1px solid #45653b;border-radius:14px;background:var(--panel)}
+.plus-overlay-card h3{margin:16px 0 8px;font-size:18px}
+.plus-overlay-card p{margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+.plus-spinner{width:38px;height:38px;margin:0 auto;border-radius:50%;border:3px solid #2e3a2b;border-top-color:var(--accent);animation:plusSpin .9s linear infinite}
+@keyframes plusSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.plus-spinner,.nav-pill.new{animation:none}}

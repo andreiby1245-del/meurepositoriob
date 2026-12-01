@@ -8,13 +8,53 @@
     "aiEnabled": true,
     "aiNaturalLanguage": true,
     "aiAutoSearch": true,
-    "voicePreset": "bright",
+    "voicePreset": "natural",
     "voiceHumanized": true,
-    "aiDailyLimit": 25,
-    "commandsOnly": true,
-    "primaryGroupJid": "120363413798618201@g.us",
-    "updateAutoCheck": false,
-    "updateAutoApply": false
+    "smartVoice": true,
+    "smartVoicePreset": "fun",
+    "stickerTextOverlay": false,
+    "pointsNotify": "smart",
+    "intervals": {
+      "sticker": 4,
+      "soundSticker": 8,
+      "download": 20,
+      "search": 6,
+      "ai": 5,
+      "game": 3,
+      "burstPerMinute": 12,
+      "replyDelayMin": 350,
+      "replyDelayMax": 1100,
+      "mediaWindow": 300
+    },
+    "points": {
+      "sticker": 5,
+      "animated": 8,
+      "soundSticker": 10,
+      "download": 8,
+      "gameEasy": 10,
+      "gameMedium": 20,
+      "gameHard": 35,
+      "dailyMediaCap": 150
+    },
+    "limits": {
+      "aiDaily": 20,
+      "visionDaily": 15
+    },
+    "update": {
+      "source": "github",
+      "repo": "andreiby1245-del/meurepositoriob",
+      "branch": "main",
+      "path": "bmax-2.0",
+      "url": "",
+      "auto": false,
+      "checkMinutes": 15
+    },
+    "strictCommands": true,
+    "gameAnswersWithoutPrefix": false,
+    "aiGroupLearning": true,
+    "aiKeylessFallback": true,
+    "stickerFit": "contain",
+    "primaryGroupJid": "120363413798618201@g.us"
   },
   "commands": [
     {
@@ -86,16 +126,16 @@
       "name": "f",
       "module": "multimedia",
       "enabled": true,
-      "response": "Envie uma foto com a legenda {{prefixo}}f [texto] ou responda a uma foto existente na conversa.",
-      "description": "Cria figurinha WebP com autoria a partir de foto enviada ou respondida."
+      "response": "Envie uma foto com a legenda {{prefixo}}f ou responda a uma foto existente na conversa.",
+      "description": "Cria figurinha WebP limpa (sem texto) com autoria a partir de foto enviada ou respondida."
     },
     {
       "id": "fs",
       "name": "fs",
       "module": "multimedia",
       "enabled": true,
-      "response": "Encaminhe ou envie um vídeo curto de até 10s (ou foto) e mande {{prefixo}}fs na legenda, respondendo ou logo depois.",
-      "description": "Transforma vídeo curto (até 10s) ou foto encaminhada em figurinha com som nativo do WhatsApp."
+      "response": "Envie ou encaminhe um vídeo de qualquer duração (eu corto 10s sozinho) ou uma foto e mande {{prefixo}}fs. Para escolher o trecho: {{prefixo}}fs 0:20",
+      "description": "Vídeo de qualquer duração vira figurinha com som (corte automático de 10s); foto vira figurinha narrada pela IA."
     },
     {
       "id": "a",
@@ -134,72 +174,120 @@
       "name": "ia",
       "module": "ai",
       "enabled": true,
-      "response": "Use {{prefixo}}ia seguido da sua pergunta. Também funciona escrevendo naturalmente, sem comando.",
-      "description": "Conversa com a inteligência artificial do bot (perguntas livres)."
+      "response": "Use {{prefixo}}ia seguido da sua pergunta. Ex.: {{prefixo}}ia o que é energia solar?",
+      "description": "IA que aprende com o grupo: perguntas livres, lembre que … e esqueça."
     },
     {
       "id": "rank",
       "name": "rank",
-      "description": "Mostra o ranking de pontos (figurinhas, downloads e jogos).",
-      "response": "Use {{prefixo}}rank no grupo ou {{prefixo}}rank geral.",
       "module": "games",
-      "enabled": true
+      "enabled": true,
+      "description": "Mostra o ranking de pontos (figurinhas, vídeos e jogos).",
+      "response": "Envie {{prefixo}}rank no WhatsApp para ver o ranking. {{prefixo}}rank geral mostra todos os grupos."
     },
     {
       "id": "pontos",
       "name": "pontos",
-      "description": "Mostra seus pontos e posição no rank.",
-      "response": "Use {{prefixo}}pontos para ver seu saldo.",
       "module": "games",
-      "enabled": true
+      "enabled": true,
+      "description": "Mostra seus pontos, nível e limites de uso de hoje.",
+      "response": "Envie {{prefixo}}pontos no WhatsApp para ver sua pontuação, nível e uso diário da IA."
     },
     {
-      "id": "jogo",
-      "name": "jogo",
-      "description": "Lista os jogos com dificuldade (fácil, médio, difícil).",
-      "response": "Use {{prefixo}}jogo para ver os jogos.",
+      "id": "jogos",
+      "name": "jogos",
       "module": "games",
-      "enabled": true
+      "enabled": true,
+      "description": "Lista os jogos e as dificuldades disponíveis.",
+      "response": "Jogos de {{bot}}: {{prefixo}}quiz, {{prefixo}}forca, {{prefixo}}conta, {{prefixo}}numero e {{prefixo}}anagrama. Acrescente facil, medio ou dificil."
     },
     {
       "id": "quiz",
       "name": "quiz",
-      "description": "Quiz de matemática contra o tempo: {{prefixo}}quiz facil|medio|dificil.",
-      "response": "Use {{prefixo}}quiz facil, medio ou dificil.",
       "module": "games",
-      "enabled": true
+      "enabled": true,
+      "description": "Pergunta de múltipla escolha (facil, medio ou dificil).",
+      "response": "Use {{prefixo}}quiz facil, {{prefixo}}quiz medio ou {{prefixo}}quiz dificil no WhatsApp."
     },
     {
-      "id": "adivinha",
-      "name": "adivinha",
-      "description": "Adivinhe o número secreto: {{prefixo}}adivinha facil|medio|dificil.",
-      "response": "Use {{prefixo}}adivinha facil, medio ou dificil.",
+      "id": "forca",
+      "name": "forca",
       "module": "games",
-      "enabled": true
+      "enabled": true,
+      "description": "Jogo da forca com dica (facil, medio ou dificil).",
+      "response": "Use {{prefixo}}forca facil, {{prefixo}}forca medio ou {{prefixo}}forca dificil no WhatsApp."
     },
     {
-      "id": "embaralha",
-      "name": "embaralha",
-      "description": "Desembaralhe a palavra: {{prefixo}}embaralha facil|medio|dificil.",
-      "response": "Use {{prefixo}}embaralha facil, medio ou dificil.",
+      "id": "conta",
+      "name": "conta",
       "module": "games",
-      "enabled": true
+      "enabled": true,
+      "description": "Conta de cabeça contra o relógio (facil, medio ou dificil).",
+      "response": "Use {{prefixo}}conta facil, {{prefixo}}conta medio ou {{prefixo}}conta dificil no WhatsApp."
     },
     {
-      "id": "desistir",
-      "name": "desistir",
+      "id": "numero",
+      "name": "numero",
+      "module": "games",
+      "enabled": true,
+      "description": "Adivinhe o número secreto com poucas tentativas.",
+      "response": "Use {{prefixo}}numero facil, {{prefixo}}numero medio ou {{prefixo}}numero dificil no WhatsApp."
+    },
+    {
+      "id": "anagrama",
+      "name": "anagrama",
+      "module": "games",
+      "enabled": true,
+      "description": "Descubra a palavra com as letras embaralhadas.",
+      "response": "Use {{prefixo}}anagrama facil, {{prefixo}}anagrama medio ou {{prefixo}}anagrama dificil no WhatsApp."
+    },
+    {
+      "id": "parar",
+      "name": "parar",
+      "module": "games",
+      "enabled": true,
       "description": "Encerra o jogo em andamento na conversa.",
-      "response": "Nenhum jogo ativo.",
-      "module": "games",
-      "enabled": true
+      "response": "Envie {{prefixo}}parar no WhatsApp para encerrar o jogo em andamento."
     },
     {
-      "id": "limite",
-      "name": "limite",
-      "description": "Mostra quantos usos de IA você ainda tem hoje.",
-      "response": "Use {{prefixo}}limite para ver seus usos de IA.",
-      "module": "ai",
-      "enabled": true
+      "id": "r",
+      "name": "r",
+      "module": "games",
+      "enabled": true,
+      "description": "Responde ao jogo em andamento (letra, número ou palavra).",
+      "response": "Use {{prefixo}}r seguido da resposta do jogo. Ex.: {{prefixo}}r b"
+    },
+    {
+      "id": "fsa",
+      "name": "fsa",
+      "module": "multimedia",
+      "enabled": true,
+      "description": "Menu de sons de meme para você escolher e colocar na foto ou vídeo.",
+      "response": "Envie, encaminhe ou responda a uma foto ou vídeo com {{prefixo}}fsa: eu mostro o menu de sons (Myinstants + Melhores Memes) e você escolhe com {{prefixo}}fsa 3. {{prefixo}}fsa buscar gato filtra; {{prefixo}}fsa sorteio deixa comigo."
+    },
+    {
+      "id": "fsw",
+      "name": "fsw",
+      "module": "multimedia",
+      "enabled": true,
+      "description": "Figurinha com som de meme parecido com o que você escrever (foto ou vídeo).",
+      "response": "Envie uma foto ou vídeo com {{prefixo}}fsw risada de bebê (ou outro som) e eu acho o som mais parecido no Myinstants e no Melhores Memes."
+    },
+    {
+      "id": "bemvindo",
+      "name": "bemvindo",
+      "module": "core",
+      "enabled": true,
+      "description": "Sauda quem entra no grupo (automático).",
+      "response": "As boas-vindas estão ligadas: quando alguém entra no grupo, eu mando uma saudação. Pause este comando em Módulos para desligar."
+    },
+    {
+      "id": "avisodeatualizacao",
+      "name": "avisodeatualizacao",
+      "module": "core",
+      "enabled": true,
+      "description": "Avisa os grupos quando o bot é atualizado (automático).",
+      "response": "O aviso de atualização está ligado: depois de cada atualização importada pelo painel, eu aviso os grupos o que mudou. Pause este comando para desligar."
     }
   ],
   "modules": [
@@ -247,9 +335,9 @@
     },
     {
       "id": "games",
-      "name": "Jogos & Rank",
-      "description": "!jogo, !quiz, !adivinha, !embaralha e !rank com pontos internos.",
-      "enabled": true
+      "name": "Jogos e ranking",
+      "enabled": true,
+      "description": "!jogos, !quiz, !forca, !conta, !numero, !anagrama e o !rank com pontos."
     }
   ],
   "channels": [
@@ -270,6 +358,43 @@
       "resolvedJid": null,
       "lastForwardAt": null,
       "forwardCount": 0
+    },
+    {
+      "id": "4db36e16-5c92-4f0b-aeb9-4dab47224c86",
+      "label": "Figurinhas Com SOM",
+      "target": "https://whatsapp.com/channel/0029VbDvHv0BA1er8EaUk73A",
+      "type": "invite",
+      "jid": null,
+      "code": "0029VbDvHv0BA1er8EaUk73A",
+      "enabled": true,
+      "forwardSoundStickers": true,
+      "forwardStickers": false,
+      "forwardVideos": false,
+      "onlyFromGroups": true,
+      "credit": false,
+      "createdAt": "2026-11-30T15:23:54.113Z",
+      "resolvedJid": "120363412364573203@newsletter",
+      "lastForwardAt": "2026-11-30T21:05:55.491Z",
+      "forwardCount": 5
     }
-  ]
+  ],
+  "meta": {
+    "builtinsSeen": [
+      "module:games",
+      "command:rank",
+      "command:pontos",
+      "command:jogos",
+      "command:quiz",
+      "command:forca",
+      "command:conta",
+      "command:numero",
+      "command:anagrama",
+      "command:parar",
+      "command:r",
+      "command:fsa",
+      "command:fsw",
+      "command:bemvindo",
+      "command:avisodeatualizacao"
+    ]
+  }
 }

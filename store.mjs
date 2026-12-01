@@ -1,186 +1,334 @@
-// Bmax 2.0 — armazenamento local (JSON) para rank, pontos, jogos e limite diário da IA.
-// Tudo fica na pasta "dados/" ao lado do bot; nada é enviado para fora do PC.
-import { readFileSync, existsSync, mkdirSync } from 'node:fs';
-import { writeFile, rename } from 'node:fs/promises';
+/**
+ * Bmax 2.0 — dados internos: ranking de pontos e contadores diários por usuário.
+ *
+ * Tudo fica em um arquivo JSON local (dados/ranking.json). A gravação é atômica
+ * (arquivo temporário + rename) e agrupada, para não travar o bot nem corromper
+ * o arquivo se o PC desligar no meio. Sem `dir`, funciona só em memória.
+ */
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export const POINTS = {
-  f: 5,
-  a: 7,
-  fs: 8,
-  fst: 8,
-  b: 6,
-  game: { facil: 10, medio: 20, dificil: 40 },
-};
+export const LEVELS = [
+  { min: 0, title: 'Novato' },
+  { min: 50, title: 'Figurinheiro' },
+  { min: 150, title: 'Animado' },
+  { min: 350, title: 'Craque' },
+  { min: 700, title: 'Veterano' },
+  { min: 1200, title: 'Mestre' },
+  { min: 2000, title: 'Elite' },
+  { min: 3200, title: 'Lenda' },
+  { min: 5000, title: 'Mito' },
+];
 
-export const POINT_REASONS = {
-  f: 'figurinha',
-  a: 'figurinha animada',
-  fs: 'figurinha com som',
-  fst: 'figurinha com voz',
-  b: 'download de vídeo',
-  game: 'vitória em jogo',
-};
-
-export function dayKey(timezone = 'America/Sao_Paulo', date = new Date()) {
-  try {
-    return date.toLocaleDateString('en-CA', { timeZone: timezone });
-  } catch {
-    return date.toISOString().slice(0, 10);
-  }
-}
-
-function normalizeUserId(jid) {
-  return String(jid || '').split(':')[0].replace(/@.*$/, '') || 'desconhecido';
-}
-
-function emptyData() {
-  return { version: 1, users: {}, aiUsage: { day: '', counts: {}, warned: {} } };
-}
-
-export function createStore(dir, { timezone = () => 'America/Sao_Paulo' } = {}) {
-  const file = join(dir, 'rank.json');
-  let data = emptyData();
-  try {
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    if (existsSync(file)) {
-      const parsed = JSON.parse(readFileSync(file, 'utf8'));
-      data = { ...emptyData(), ...parsed, aiUsage: { ...emptyData().aiUsage, ...(parsed.aiUsage || {}) } };
-    }
-  } catch {
-    data = emptyData();
-  }
-
-  let saveTimer = null;
-  let saving = Promise.resolve();
-  function scheduleSave() {
-    if (saveTimer) return;
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      const snapshot = JSON.stringify(data, null, 2);
-      saving = saving.then(async () => {
-        const tmp = file + '.tmp';
-        await writeFile(tmp, snapshot, 'utf8');
-        await rename(tmp, file);
-      }).catch(() => {});
-    }, 400);
-  }
-
-  function user(jid, name) {
-    const id = normalizeUserId(jid);
-    if (!data.users[id]) {
-      data.users[id] = { id, name: name || '', points: 0, stickers: 0, downloads: 0, gamesWon: 0, groups: [], updatedAt: null };
-    }
-    const u = data.users[id];
-    if (name && typeof name === 'string') u.name = name.slice(0, 40);
-    return u;
-  }
-
-  function rollAiDay() {
-    const today = dayKey(timezone());
-    if (data.aiUsage.day !== today) data.aiUsage = { day: today, counts: {}, warned: {} };
-  }
-
+export function levelFor(points) {
+  const value = Math.max(0, Number(points) || 0);
+  let index = 0;
+  for (let i = 0; i < LEVELS.length; i++) if (value >= LEVELS[i].min) index = i;
+  const next = LEVELS[index + 1] || null;
   return {
-    addPoints({ jid, name, group, points, kind }) {
-      const u = user(jid, name);
-      const pts = Math.max(0, Math.round(Number(points) || 0));
-      u.points += pts;
-      if (['f', 'a', 'fs', 'fst'].includes(kind)) u.stickers += 1;
-      if (kind === 'b') u.downloads += 1;
-      if (kind === 'game') u.gamesWon += 1;
-      if (group && /@g\.us$/.test(group) && !u.groups.includes(group)) u.groups = [...u.groups, group].slice(-30);
-      u.updatedAt = new Date().toISOString();
-      scheduleSave();
-      return { total: u.points, added: pts };
-    },
-    touch({ jid, name, group }) {
-      const u = user(jid, name);
-      if (group && /@g\.us$/.test(group) && !u.groups.includes(group)) {
-        u.groups = [...u.groups, group].slice(-30);
-        scheduleSave();
-      }
-      return u;
-    },
-    getUser(jid) {
-      return data.users[normalizeUserId(jid)] || null;
-    },
-    ranking({ group, limit = 10 } = {}) {
-      const all = Object.values(data.users)
-        .filter(u => u.points > 0 && (!group || (u.groups || []).includes(group)))
-        .sort((a, b) => b.points - a.points || (a.updatedAt || '').localeCompare(b.updatedAt || ''));
-      return { top: all.slice(0, limit), total: all.length, all };
-    },
-    position(jid, group) {
-      const id = normalizeUserId(jid);
-      const { all } = this.ranking({ group, limit: 0 });
-      const idx = all.findIndex(u => u.id === id);
-      return idx < 0 ? null : idx + 1;
-    },
-    resetRanking() {
-      data.users = {};
-      scheduleSave();
-    },
-    aiPeek(jid, limit) {
-      rollAiDay();
-      const id = normalizeUserId(jid);
-      const used = data.aiUsage.counts[id] || 0;
-      const cap = Math.max(0, Number(limit) || 0);
-      return { used, limit: cap, remaining: cap ? Math.max(0, cap - used) : Infinity, unlimited: !cap };
-    },
-    aiConsume(jid, limit) {
-      rollAiDay();
-      const id = normalizeUserId(jid);
-      data.aiUsage.counts[id] = (data.aiUsage.counts[id] || 0) + 1;
-      scheduleSave();
-      return this.aiPeek(jid, limit);
-    },
-    aiShouldWarnLimit(jid) {
-      rollAiDay();
-      const id = normalizeUserId(jid);
-      if (data.aiUsage.warned[id]) return false;
-      data.aiUsage.warned[id] = true;
-      scheduleSave();
-      return true;
-    },
-    aiStats() {
-      rollAiDay();
-      const counts = data.aiUsage.counts;
-      return { day: data.aiUsage.day, users: Object.keys(counts).length, calls: Object.values(counts).reduce((a, b) => a + b, 0) };
-    },
-    summary() {
-      const { top, total } = this.ranking({ limit: 15 });
-      return { top, total, ai: this.aiStats() };
-    },
-    async flush() {
-      if (saveTimer) {
-        clearTimeout(saveTimer);
-        saveTimer = null;
-        const tmp = file + '.tmp';
-        await writeFile(tmp, JSON.stringify(data, null, 2), 'utf8').then(() => rename(tmp, file)).catch(() => {});
-      }
-      await saving;
-    },
+    level: index + 1,
+    title: LEVELS[index].title,
+    nextAt: next ? next.min : null,
+    missing: next ? next.min - value : 0,
   };
 }
 
-export function formatRanking(store, { group, requester, name, prefix = '!', botName = 'Bmax 2.0' }) {
-  const medals = ['🥇', '🥈', '🥉'];
-  const { top, total } = store.ranking({ group, limit: 10 });
-  const title = group ? '🏆 *RANK DO GRUPO*' : '🏆 *RANK GERAL*';
-  if (!top.length) {
-    return `${title}\n\nNinguém pontuou ainda! 🎯\n\nGanhe pontos:\n• Figurinhas (${prefix}f, ${prefix}fs, ${prefix}fst, ${prefix}a)\n• Downloads (${prefix}b)\n• Jogos (${prefix}jogo)`;
+export function dayKey(ms, timezone) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
   }
-  const lines = top.map((u, i) => {
-    const label = u.name || ('+' + u.id.slice(0, 4) + '••••' + u.id.slice(-2));
-    return `${medals[i] || `*${i + 1}.*`} ${label} — *${u.points}* pts  _(🖼️${u.stickers} 📥${u.downloads} 🎮${u.gamesWon})_`;
-  });
-  const me = requester ? store.getUser(requester) : null;
-  const pos = requester ? store.position(requester, group) : null;
-  const mine = me && pos
-    ? `\n\n📍 ${name || 'Você'}: *${pos}º lugar* com *${me.points}* pts`
-    : `\n\n📍 Você ainda não pontuou${group ? ' neste grupo' : ''}. Bora criar uma figurinha!`;
-  return `${title} · ${botName}\n_${total} participante(s)_\n\n${lines.join('\n')}${mine}\n\n` +
-    `💡 Pontos: figurinha +${POINTS.f} · som/voz +${POINTS.fs} · animada +${POINTS.a} · download +${POINTS.b} · jogos +${POINTS.game.facil}/${POINTS.game.medio}/${POINTS.game.dificil}` +
-    (group ? `\nUse *${prefix}rank geral* para ver o rank de todos.` : '');
+}
+
+export function msUntilMidnight(ms, timezone) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(ms));
+    const get = type => Number(parts.find(part => part.type === type)?.value || 0);
+    const elapsed = get('hour') * 3600 + get('minute') * 60 + get('second');
+    return Math.max(1000, (86400 - elapsed) * 1000);
+  } catch {
+    return 3_600_000;
+  }
+}
+
+export function formatDuration(ms) {
+  const minutes = Math.max(0, Math.round(Number(ms) / 60000));
+  if (minutes < 1) return 'menos de 1 min';
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return `${rest} min`;
+  return rest ? `${hours}h ${rest}min` : `${hours}h`;
+}
+
+function emptyData() {
+  return { version: 1, users: {}, groups: {}, daily: {} };
+}
+
+export function createDataStore({
+  dir = null,
+  fileName = 'ranking.json',
+  getTimezone = () => 'America/Sao_Paulo',
+  now = () => Date.now(),
+} = {}) {
+  // A pasta é escolhida em tempo de execução; o comentário evita que o empacotador do painel online rastreie o projeto inteiro.
+  const file = dir ? join(/* turbopackIgnore: true */ dir, fileName) : null;
+  let data = emptyData();
+  let loaded = !file;
+  let loading = null;
+  let saveTimer = null;
+  let writing = Promise.resolve();
+
+  async function ready() {
+    if (loaded) return;
+    if (!loading) {
+      loading = (async () => {
+        try {
+          const parsed = JSON.parse(await readFile(file, 'utf8'));
+          if (parsed && typeof parsed === 'object') {
+            data = {
+              version: 1,
+              users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
+              groups: parsed.groups && typeof parsed.groups === 'object' ? parsed.groups : {},
+              daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},
+            };
+          }
+        } catch (error) {
+          // Arquivo ilegível: preserva uma cópia para não perder o ranking e recomeça limpo.
+          if (error?.code !== 'ENOENT') {
+            try { await rename(file, `${file}.corrompido-${Date.now()}`); } catch {}
+          }
+        }
+        loaded = true;
+      })();
+    }
+    return loading;
+  }
+
+  function scheduleSave() {
+    if (!file || saveTimer) return;
+    saveTimer = setTimeout(() => { saveTimer = null; void flush(); }, 700);
+    if (saveTimer.unref) saveTimer.unref();
+  }
+
+  async function flush() {
+    if (!file || !loaded) return;
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    const snapshot = JSON.stringify(data);
+    writing = writing.catch(() => {}).then(async () => {
+      await mkdir(dir, { recursive: true });
+      const tmp = `${file}.tmp`;
+      await writeFile(tmp, snapshot, 'utf8');
+      await rename(tmp, file);
+    });
+    return writing.catch(() => {});
+  }
+
+  function today() {
+    return dayKey(now(), getTimezone() || 'America/Sao_Paulo');
+  }
+
+  function dailyEntry(id) {
+    const key = today();
+    if (!data.daily[key]) {
+      // Só o dia atual interessa: descarta os anteriores para o arquivo não crescer.
+      data.daily = { [key]: {} };
+    }
+    if (!data.daily[key][id]) data.daily[key][id] = {};
+    return data.daily[key][id];
+  }
+
+  function touchUser(id, name) {
+    const stamp = now();
+    let user = data.users[id];
+    if (!user) {
+      user = { name: name || 'Jogador', points: 0, stickers: 0, downloads: 0, gamesWon: 0, gamesPlayed: 0, firstAt: stamp, lastAt: stamp };
+      data.users[id] = user;
+    }
+    if (name && name !== user.name) user.name = name;
+    user.lastAt = stamp;
+    return user;
+  }
+
+  function addPoints(id, { name, points = 0, groupId = null, groupName = null, kind = 'media', stat = null, dailyCap = 0 } = {}) {
+    const user = touchUser(id, name);
+    const day = dailyEntry(id);
+    const firstToday = !day.scored;
+    let awarded = Math.max(0, Math.round(Number(points) || 0));
+    let capped = false;
+    let capNotice = false;
+
+    if (kind === 'media' && dailyCap > 0) {
+      const room = Math.max(0, dailyCap - (day.mediaPoints || 0));
+      if (awarded > room) {
+        awarded = room;
+        capped = true;
+        if (!day.capNotified) { day.capNotified = true; capNotice = true; }
+      }
+      day.mediaPoints = (day.mediaPoints || 0) + awarded;
+    }
+
+    const before = levelFor(user.points);
+    user.points += awarded;
+    if (stat) user[stat] = (user[stat] || 0) + 1;
+    if (awarded > 0) day.scored = true;
+
+    if (groupId) {
+      if (!data.groups[groupId]) data.groups[groupId] = { name: groupName || null, members: {} };
+      const group = data.groups[groupId];
+      if (groupName) group.name = groupName;
+      group.members[id] = (group.members[id] || 0) + awarded;
+    }
+
+    const after = levelFor(user.points);
+    scheduleSave();
+    return {
+      awarded,
+      total: user.points,
+      level: after.level,
+      title: after.title,
+      leveledUp: after.level > before.level,
+      firstToday: firstToday && awarded > 0,
+      capped,
+      capNotice,
+    };
+  }
+
+  function recordStat(id, stat, name) {
+    const user = touchUser(id, name);
+    user[stat] = (user[stat] || 0) + 1;
+    scheduleSave();
+  }
+
+  function usage(id, kind) {
+    return Number(data.daily[today()]?.[id]?.[kind] || 0);
+  }
+
+  function consume(id, kind, amount = 1) {
+    const day = dailyEntry(id);
+    day[kind] = Number(day[kind] || 0) + amount;
+    scheduleSave();
+    return day[kind];
+  }
+
+  /** Devolve true só na primeira vez do dia — para avisos que não devem se repetir. */
+  function flagOnce(id, flag) {
+    const day = dailyEntry(id);
+    const key = 'flag_' + flag;
+    if (day[key]) return false;
+    day[key] = true;
+    scheduleSave();
+    return true;
+  }
+
+  function sortedRows(groupId) {
+    let rows;
+    if (groupId) {
+      const members = data.groups[groupId]?.members || {};
+      rows = Object.entries(members).map(([id, points]) => ({ id, points, user: data.users[id] }));
+    } else {
+      rows = Object.entries(data.users).map(([id, user]) => ({ id, points: user.points, user }));
+    }
+    return rows
+      .filter(row => row.user && row.points > 0)
+      .sort((a, b) => b.points - a.points || (a.user.firstAt || 0) - (b.user.firstAt || 0));
+  }
+
+  function describe(row, index) {
+    const info = levelFor(row.user.points);
+    return {
+      position: index + 1,
+      id: row.id,
+      name: row.user.name,
+      points: row.points,
+      total: row.user.points,
+      level: info.level,
+      title: info.title,
+      missing: info.missing,
+      stickers: row.user.stickers || 0,
+      downloads: row.user.downloads || 0,
+      gamesWon: row.user.gamesWon || 0,
+      gamesPlayed: row.user.gamesPlayed || 0,
+      lastAt: row.user.lastAt || null,
+    };
+  }
+
+  function leaderboard({ groupId = null, limit = 10 } = {}) {
+    return sortedRows(groupId).slice(0, Math.max(1, limit)).map(describe);
+  }
+
+  function position(id, groupId = null) {
+    const rows = sortedRows(groupId);
+    const index = rows.findIndex(row => row.id === id);
+    return index < 0 ? null : describe(rows[index], index);
+  }
+
+  function profile(id) {
+    const user = data.users[id];
+    if (!user) return null;
+    const info = levelFor(user.points);
+    const place = position(id);
+    return {
+      id,
+      name: user.name,
+      points: user.points,
+      level: info.level,
+      title: info.title,
+      missing: info.missing,
+      nextAt: info.nextAt,
+      position: place ? place.position : null,
+      stickers: user.stickers || 0,
+      downloads: user.downloads || 0,
+      gamesWon: user.gamesWon || 0,
+      gamesPlayed: user.gamesPlayed || 0,
+    };
+  }
+
+  function summary() {
+    const users = Object.values(data.users);
+    const todayUsage = Object.values(data.daily[today()] || {});
+    return {
+      players: users.filter(user => user.points > 0).length,
+      known: users.length,
+      points: users.reduce((sum, user) => sum + (user.points || 0), 0),
+      stickers: users.reduce((sum, user) => sum + (user.stickers || 0), 0),
+      downloads: users.reduce((sum, user) => sum + (user.downloads || 0), 0),
+      gamesWon: users.reduce((sum, user) => sum + (user.gamesWon || 0), 0),
+      aiToday: todayUsage.reduce((sum, entry) => sum + Number(entry.ai || 0), 0),
+      visionToday: todayUsage.reduce((sum, entry) => sum + Number(entry.vision || 0), 0),
+      resetInMs: msUntilReset(),
+    };
+  }
+
+  function msUntilReset() {
+    return msUntilMidnight(now(), getTimezone() || 'America/Sao_Paulo');
+  }
+
+  function adjust(id, delta) {
+    const user = data.users[id];
+    if (!user) return null;
+    user.points = Math.max(0, Math.round(user.points + Number(delta || 0)));
+    scheduleSave();
+    return user.points;
+  }
+
+  function remove(id) {
+    if (!data.users[id]) return false;
+    delete data.users[id];
+    for (const group of Object.values(data.groups)) delete group.members?.[id];
+    scheduleSave();
+    return true;
+  }
+
+  function reset() {
+    data = emptyData();
+    scheduleSave();
+  }
+
+  return {
+    ready, flush, addPoints, recordStat, usage, consume, flagOnce,
+    leaderboard, position, profile, summary, msUntilReset, adjust, remove, reset,
+  };
 }

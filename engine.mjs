@@ -1,4 +1,6 @@
 // Motor de respostas independente. Não executa JavaScript nem comandos do sistema.
+import { buildMenu } from './menu.mjs';
+
 export function reply(config, input) {
   const { settings, commands, modules } = config;
   const active = commands.filter(c => c.enabled && modules.some(m => m.enabled && m.id === c.module));
@@ -14,5 +16,9 @@ export function reply(config, input) {
     hora: now.toLocaleTimeString('pt-BR', { timeZone: settings.timezone, hour: '2-digit', minute: '2-digit' }),
     data: now.toLocaleDateString('pt-BR', { timeZone: settings.timezone, dateStyle: 'long' }),
   });
+  // Texto padrão do menu ({{comandos}}) → versão agrupada e ilustrada. Quem personalizou o texto mantém o seu.
+  if (name === 'menu' && /^comandos de \{\{bot\}\}:\s*\{\{comandos\}\}$/i.test(command.response.trim())) {
+    return buildMenu({ settings, commands: active, modules: modules.filter(m => m.enabled), version: config.version || null });
+  }
   return command.response.replace(/\{\{(\w+)\}\}/g, (original, key) => vars[key] ?? original).slice(0, 4096);
 }
