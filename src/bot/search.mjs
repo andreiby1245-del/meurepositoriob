@@ -220,6 +220,42 @@ function renderGoogleResults(query, results, instant, suggestions) {
   return lines.join('\n').slice(0, 3800);
 }
 
+/**
+ * APIs de pesquisa com chave (opcionais), na ordem: Brave → Tavily → Serper. A primeira que
+ * responder devolve os resultados; sem nenhuma chave, a busca "estilo Google" (sem chave) segue como antes.
+ */
+export async function searchApiResults(query, options = {}, fetchJsonImpl = null) {
+  const get = (url, init) => (fetchJsonImpl ? fetchJsonImpl(url, init) : fetchJson(url, init));
+  const keys = {
+    brave: (options.braveKey || process.env.BRAVE_SEARCH_API_KEY || '').trim(),
+    tavily: (options.tavilyKey || process.env.TAVILY_API_KEY || '').trim(),
+    serper: (options.serperKey || process.env.SERPER_API_KEY || '').trim(),
+  };
+  if (keys.brave) {
+    try {
+      const url = 'https://api.search.brave.com/res/v1/web/search?' + new URLSearchParams({ q: query, count: '6', country: 'BR', search_lang: 'pt-BR', safesearch: 'moderate' }).toString();
+      const data = await get(url, { headers: { 'X-Subscription-Token': keys.brave } });
+      const results = (data?.web?.results || []).map(item => ({ title: plainText(item.title, 130), description: plainText(item.description, 260), url: cleanResultUrl(item.url) || item.url, source: 'Web' })).filter(x => x.url);
+      if (results.length) return results;
+    } catch {}
+  }
+  if (keys.tavily) {
+    try {
+      const data = await get('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: keys.tavily, query, max_results: 6, search_depth: 'basic', include_answer: false }) });
+      const results = (data?.results || []).map(item => ({ title: plainText(item.title, 130), description: plainText(item.content, 260), url: cleanResultUrl(item.url) || item.url, source: 'Web' })).filter(x => x.url);
+      if (results.length) return results;
+    } catch {}
+  }
+  if (keys.serper) {
+    try {
+      const data = await get('https://google.serper.dev/search', { method: 'POST', headers: { 'X-API-KEY': keys.serper, 'Content-Type': 'application/json' }, body: JSON.stringify({ q: query, gl: 'br', hl: 'pt-br', num: 6 }) });
+      const results = (data?.organic || []).map(item => ({ title: plainText(item.title, 130), description: plainText(item.snippet, 260), url: cleanResultUrl(item.link) || item.link, source: 'Web' })).filter(x => x.url);
+      if (results.length) return results;
+    } catch {}
+  }
+  return [];
+}
+
 export async function searchWeb(query, options = {}) {
   const text = String(query ?? '').trim().replace(/\s+/g, ' ').slice(0, 180);
   if (!text || text.length < 2) {
@@ -228,6 +264,10 @@ export async function searchWeb(query, options = {}) {
 
   const fetchTextImpl = options.fetchTextImpl;
   const fetchJsonImpl = options.fetchJsonImpl;
+
+  // Com alguma chave de API configurada, usa a API (resultados mais limpos e estáveis que a raspagem).
+  const api = await searchApiResults(text, options, fetchJsonImpl);
+  if (api.length) return renderGoogleResults(text, api, null, []);
 
   const tasks = [
     googleInstantAnswer(text).catch(() => null),
@@ -320,21 +360,7 @@ export async function searchWebResults(query, options = {}) {
   const text = String(query ?? '').trim().replace(/\s+/g, ' ').slice(0, 180);
   if (!text || text.length < 2) return [];
 
-  const braveKey = options.braveKey || process.env.BRAVE_SEARCH_API_KEY;
-  const out = [];
-
-  if (braveKey && String(braveKey).trim()) {
-    try {
-      const url = 'https://api.search.brave.com/res/v1/web/search?' + new URLSearchParams({
-        q: text, count: '6', country: 'BR', search_lang: 'pt-BR', safesearch: 'moderate',
-      }).toString();
-      const data = await fetchJson(url, { headers: { 'X-Subscription-Token': String(braveKey).trim() } });
-      for (const item of data?.web?.results || []) {
-        const clean = cleanResultUrl(item.url) || item.url;
-        if (clean) out.push({ title: plainText(item.title, 130), description: plainText(item.description, 260), url: clean, source: 'Web' });
-      }
-    } catch {}
-  }
+  const out = [...(await searchApiResults(text, options))];
 
   const [web, wiki, news] = await Promise.all([
     searchDuckDuckGo(text).catch(() => []),

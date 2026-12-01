@@ -10,7 +10,8 @@
  *
  * Os sons pertencem a quem os publicou; o bot só usa para brincadeira pessoal.
  */
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const MYINSTANTS_ORIGIN = 'https://www.myinstants.com';
@@ -113,6 +114,43 @@ export function searchUrl(query, page) {
   return `${MYINSTANTS_ORIGIN}/pt/search/?name=${encodeURIComponent(query)}${page > 1 ? '&page=' + page : ''}`;
 }
 
+/**
+ * Link de som colado depois do !fsw: aceita página de som do Myinstants, MP3 direto do Myinstants
+ * ou post do Melhores Memes. Devolve um item do catálogo ou null quando o link não é de som.
+ */
+export async function resolveSoundLink(input, fetchImpl = globalThis.fetch) {
+  let parsed;
+  try { parsed = new URL(String(input || '').trim()); } catch { return null; }
+  const host = parsed.hostname.replace(/^www\./, '');
+  const headers = { 'User-Agent': USER_AGENT, Accept: 'text/html' };
+  if (host === 'myinstants.com') {
+    const direct = parsed.pathname.match(/^\/media\/sounds\/([A-Za-z0-9._()\-]+\.mp3)$/);
+    if (direct) return { title: decodeURIComponent(direct[1].replace(/\.mp3$/i, '').replace(/[-_]+/g, ' ')), file: direct[1], source: 'myinstants', url: audioUrl(direct[1]), ext: 'mp3' };
+    if (/\/instant\//i.test(parsed.pathname)) {
+      const res = await fetchImpl(parsed.toString(), { headers, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
+      if (!res.ok) return null;
+      const items = parseSearchPage(await res.text());
+      if (!items.length) return null;
+      const file = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() || '');
+      const match = items.find(item => item.file.startsWith(file.replace(/-\d+$/, '').slice(0, 12))) || items[0];
+      return { ...match, ext: 'mp3' };
+    }
+    return null;
+  }
+  if (host === 'melhoresmemes.com') {
+    const slug = parsed.pathname.match(/^\/post\/([a-z0-9-]{1,120})\/?$/i)?.[1];
+    if (!slug) return null;
+    const res = await fetchImpl(`${MELHORESMEMES_ORIGIN}/post/${slug}`, { headers, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const url = parseMelhoresMemesPost(html);
+    if (!url) return null;
+    const title = decodeHtml(html.match(/<h1[^>]*>([^<]*)/)?.[1] || slug.replace(/-/g, ' '));
+    return { title: title.slice(0, 80), file: `mm-${slug}`, source: 'melhoresmemes', url, ext: url.match(AUDIO_EXT_RE)?.[1]?.toLowerCase() || 'mp3' };
+  }
+  return null;
+}
+
 export function audioUrl(file) {
   return `${MYINSTANTS_ORIGIN}/media/sounds/${encodeURIComponent(String(file || ''))}`;
 }
@@ -136,6 +174,9 @@ export function createMemeCatalog({
   sources = ['myinstants', 'melhoresmemes'],
 } = {}) {
   const file = dir ? join(dir, 'memes.json') : null;
+  // Cache dos MP3 já baixados (evita baixar de novo o mesmo som a cada figurinha).
+  const cacheDir = dir ? join(dir, 'sons') : null;
+  const CACHE_MAX_FILES = 120;
   let catalog = null; // { query, fetchedAt, items, sources: { id: count } }
   let loaded = !file;
   let refreshing = null;
@@ -285,6 +326,10 @@ export function createMemeCatalog({
 
   async function download(item) {
     const url = item.url || audioUrl(item.file);
+    const cacheFile = cacheDir ? join(/* turbopackIgnore: true */ cacheDir, createHash('sha1').update(url).digest('hex') + '.' + (item.ext || 'mp3')) : null;
+    if (cacheFile) {
+      try { const cached = await readFile(cacheFile); if (cached.length >= MIN_AUDIO_BYTES) return cached; } catch {}
+    }
     const res = await fetchImpl(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'audio/mpeg,*/*' },
       signal: AbortSignal.timeout(20_000),
@@ -301,6 +346,14 @@ export function createMemeCatalog({
     const isM4a = buffer.subarray(4, 8).toString('latin1') === 'ftyp';
     const isWav = head4 === 'RIFF';
     if (!isMp3 && !isOgg && !isM4a && !isWav) throw new Error('resposta não é um áudio conhecido');
+    if (cacheFile) {
+      try {
+        await mkdir(cacheDir, { recursive: true });
+        await writeFile(cacheFile, buffer);
+        const names = (await readdir(cacheDir)).map(name => ({ name, at: 0 }));
+        if (names.length > CACHE_MAX_FILES) for (const old of names.slice(0, names.length - CACHE_MAX_FILES)) await rm(join(/* turbopackIgnore: true */ cacheDir, old.name), { force: true });
+      } catch {}
+    }
     return buffer;
   }
 

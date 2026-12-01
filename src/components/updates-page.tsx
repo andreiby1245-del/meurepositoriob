@@ -8,7 +8,8 @@ type Feed = { version: string; notes?: string; files: Array<{ name: string; sha:
 
 const NEW_COMMANDS: Array<[string, string]> = [
   ['fsa', 'Foto ou vídeo + menu numerado de sons (Myinstants e Melhores Memes): escolha com fsa 3, filtre com fsa buscar gato, ou fsa sorteio.'],
-  ['fsw texto', 'Foto ou vídeo + som de meme parecido com o texto escrito.'],
+  ['fsw texto ou link', 'Foto ou vídeo + som de meme parecido com o texto, ou exatamente o som do link (Myinstants / Melhores Memes).'],
+  ['ping', 'Além do pong, mostra o tempo médio de geração das figurinhas.'],
   ['ia me mostra uma foto de …', 'A IA busca uma foto livre (Wikipédia/Commons) e envia com legenda.'],
   ['ia lembre que …', 'Ensina um fato à IA daquele grupo; “ia esqueça” apaga.'],
   ['rank', 'Ranking de pontos do grupo (ou “rank geral” para todos os chats).'],

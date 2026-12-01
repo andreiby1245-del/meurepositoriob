@@ -3,11 +3,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** Versão do bot exportado. Suba este número a cada atualização publicada. */
-export const BOT_VERSION = '2.7.1';
+export const BOT_VERSION = '2.8.0';
 
 /** Resumo do que mudou; aparece no painel do PC antes de importar. */
 export const BOT_RELEASE_NOTES =
-  'v2.7.1 — Figurinhas: além dos 512×512 nos bytes, o tamanho agora também vai no EXIF (sticker-width/height), que é onde o WhatsApp (iOS, Web, Business) lê para exibir. Sem isso algumas figurinhas apareciam pequenas ou esticadas.';
+  'v2.8.0 — !fsw aceita o link de um som do Myinstants ou do Melhores Memes; pesquisa !p com APIs Tavily e Serper (além da Brave); !ping mostra o tempo de geração das figurinhas; boas-vindas com menção e cartão de imagem; sons baixados ficam em cache (mais rápidos).';
 
 /** Arquivos de código do bot: usados no ZIP (/api/export) e na origem de atualizações (/api/update). */
 export const BOT_SCRIPT_FILES = [

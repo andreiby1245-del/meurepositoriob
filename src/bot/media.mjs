@@ -193,7 +193,7 @@ function textCardSvg(text, meta = {}) {
   );
 }
 
-export async function makeSticker(source, text = '', meta = {}, options = {}) {
+async function makeStickerImpl(source, text = '', meta = {}, options = {}) {
   if (!Buffer.isBuffer(source) || source.length < 16 || source.length > 8 * 1024 * 1024) {
     throw new Error('Envie ou responda a uma imagem JPEG, PNG ou WebP com até 5 MB.');
   }
@@ -221,7 +221,7 @@ export async function makeTextSticker(text, meta = {}) {
   throw new Error('Não foi possível gerar a figurinha de texto dentro do limite de 100 KB.');
 }
 
-export async function makeAnimatedCardFromImage(source, text = '', meta = {}, options = {}) {
+async function makeAnimatedCardFromImageImpl(source, text = '', meta = {}, options = {}) {
   if (!Buffer.isBuffer(source) || source.length < 16 || source.length > 8 * 1024 * 1024) {
     throw new Error('Envie ou responda a uma imagem JPEG, PNG ou WebP com até 5 MB.');
   }
@@ -251,7 +251,7 @@ export async function makeAnimatedCardFromImage(source, text = '', meta = {}, op
   }
 }
 
-export async function makeAnimatedTextSticker(text, meta = {}) {
+async function makeAnimatedTextStickerImpl(text, meta = {}) {
   const svg = textCardSvg(text, meta);
   const pngBuffer = await sharp(svg).resize(512, 512).png().toBuffer();
   const dir = await mkdtemp(join(tmpdir(), 'bmax-animtxt-'));
@@ -311,7 +311,7 @@ export async function renderVoiceCardFrames(seedText = '', frames = 8) {
   return out;
 }
 
-export async function makeVoiceCardSticker(meta = {}, options = {}) {
+async function makeVoiceCardStickerImpl(meta = {}, options = {}) {
   const frames = await renderVoiceCardFrames(options.seed ?? Date.now());
   const dir = await mkdtemp(join(tmpdir(), 'bmax-voz-'));
   const outFile = join(dir, 'voz.webp');
@@ -882,7 +882,7 @@ export function stickerVideoFilter(fps, fit = 'contain') {
   return `fps=${fps},scale=${s}:${s}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${s}:${s}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1,format=yuva420p`;
 }
 
-export async function makeAnimatedSticker(video, meta = {}, options = {}) {
+async function makeAnimatedStickerImpl(video, meta = {}, options = {}) {
   const requestedSeconds = Math.max(1, Math.min(10, Number(options.maxSeconds || 10)));
   const maxBytes = Number(options.maxBytes || ANIMATED_BYTES);
   const fit = normalizeFit(options.fit);
@@ -1064,3 +1064,34 @@ export async function downloadDirectMp4(input) {
   const address = await publicLookup(url.hostname);
   return requestMp4(url, address, 0);
 }
+
+// ───────── Tempos de geração (para o !ping) ─────────
+const timings = [];
+export const stickerTimings = {
+  record(kind, ms) {
+    timings.push({ kind, ms, at: Date.now() });
+    if (timings.length > 60) timings.splice(0, timings.length - 60);
+  },
+  /** Resumo por tipo: média, último e quantidade (das últimas 60 figurinhas). */
+  summary() {
+    const byKind = new Map();
+    for (const entry of timings) {
+      if (Date.now() - entry.at > 6 * 3600_000) continue;
+      const list = byKind.get(entry.kind) || [];
+      list.push(entry.ms);
+      byKind.set(entry.kind, list);
+    }
+    return [...byKind.entries()].map(([kind, list]) => ({ kind, count: list.length, avg: Math.round(list.reduce((a, b) => a + b, 0) / list.length), last: list[list.length - 1] })).sort((a, b) => b.count - a.count);
+  },
+};
+function timed(kind, fn) {
+  return async function (...args) {
+    const started = Date.now();
+    try { return await fn(...args); } finally { stickerTimings.record(kind, Date.now() - started); }
+  };
+}
+export const makeSticker = timed('!f', makeStickerImpl);
+export const makeAnimatedCardFromImage = timed('!fs/!fsa/!fsw', makeAnimatedCardFromImageImpl);
+export const makeAnimatedTextSticker = timed('!fst', makeAnimatedTextStickerImpl);
+export const makeVoiceCardSticker = timed('!fst', makeVoiceCardStickerImpl);
+export const makeAnimatedSticker = timed('!a/!fs', makeAnimatedStickerImpl);

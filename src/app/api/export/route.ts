@@ -132,6 +132,14 @@ Abra \`http://127.0.0.1:3001\` no navegador ou escaneie o QR Code impresso no te
 - **Corte automático no ${settings.prefix}fs:** vídeo de qualquer duração (até 64 MB) vira figurinha com som usando os primeiros 10s. Para escolher o trecho: ${settings.prefix}fs 0:20 (começa em 20s) ou ${settings.prefix}fs 5-12.
 - **Figurinhas animadas mais rápidas:** a conversão para WebP animado ficou dezenas de vezes mais rápida.
 
+### 2.8.0
+
+- **${settings.prefix}fsw com link:** cole o link de um som do Myinstants (página do som ou .mp3) ou de um post do Melhores Memes junto com a foto/vídeo e a figurinha sai com exatamente esse som.
+- **Pesquisa com APIs:** além da Brave, aceite chaves da Tavily e da Serper (Intervalos & IA grátis). A primeira que responder é usada; sem chave, segue a busca sem chave.
+- **${settings.prefix}ping** mostra o tempo médio de geração das figurinhas por comando (!f, !fs, !a…) e a latência da própria mensagem.
+- **Boas-vindas** agora vão com menção e um cartão de imagem com o nome do grupo (desligável).
+- **Desempenho:** os sons baixados ficam em cache em dados/sons (até 120 arquivos), então repetir um som não baixa de novo.
+
 ### 2.7.1
 
 - **Tamanho no EXIF:** todas as figurinhas (fotos, cartões de texto/voz/som e vídeos, nos modos inteira e cheia) agora gravam sticker-width e sticker-height = 512 nos metadados. O WhatsApp — em especial no iOS, Web e Business — lê o tamanho de lá; sem esses campos, algumas figurinhas apareciam pequenas ou esticadas mesmo estando em 512×512.

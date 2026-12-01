@@ -1,3 +1,5 @@
+import sharp from 'sharp';
+
 /**
  * Bmax 2.0 — mensagens de grupo: boas-vindas a quem entra e aviso de atualização.
  *
@@ -94,4 +96,32 @@ export function createGroupGreeter({ now = () => Date.now(), random = Math.rando
   }
 
   return { onParticipant, botJoined };
+}
+
+const escapeXml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[ch]));
+const imageCache = new Map(); // groupName → PNG
+
+/** Cartão de boas-vindas (1024×512, PNG) com o nome do grupo. Fica em cache por grupo. */
+export async function buildWelcomeImage({ groupName = null, botName = 'Bmax 2.0', prefix = '!' } = {}) {
+  const key = String(groupName || '');
+  if (imageCache.has(key)) return imageCache.get(key);
+  const group = escapeXml((groupName || 'nosso grupo').slice(0, 40));
+  const bot = escapeXml(String(botName || 'Bmax 2.0').slice(0, 30));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14261a"/><stop offset="1" stop-color="#0f1711"/></linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b6ed85"/><stop offset="1" stop-color="#7fd4ff"/></linearGradient>
+  </defs>
+  <rect width="1024" height="512" rx="48" fill="url(#bg)"/>
+  <rect x="24" y="24" width="976" height="464" rx="36" fill="none" stroke="url(#accent)" stroke-width="4" stroke-opacity=".75"/>
+  <circle cx="140" cy="140" r="54" fill="#b6ed85" fill-opacity=".18"/>
+  <circle cx="880" cy="390" r="80" fill="#7fd4ff" fill-opacity=".14"/>
+  <text x="512" y="200" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="92" font-weight="800" fill="#f3f8ef">Bem-vindo(a)! 🎉</text>
+  <text x="512" y="278" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="600" fill="#d9f7b8">ao grupo ${group}</text>
+  <text x="512" y="380" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="30" fill="#99a19b">Digite ${escapeXml(prefix)}menu para ver o que o ${bot} faz por aqui ✨</text>
+</svg>`;
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  imageCache.set(key, png);
+  if (imageCache.size > 200) imageCache.delete(imageCache.keys().next().value);
+  return png;
 }

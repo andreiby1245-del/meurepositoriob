@@ -16,6 +16,7 @@ export function parseClipRange(text: unknown, maxSeconds?: number): { start: num
 export function formatClock(totalSeconds: number): string;
 export function trimVideoClip(video: Buffer, options?: { start?: number; seconds?: number }): Promise<Buffer>;
 export const STICKER_SIZE: number;
+export const stickerTimings: { record(kind: string, ms: number): void; summary(): Array<{ kind: string; count: number; avg: number; last: number }> };
 export function stickerVideoFilter(fps: number, fit?: StickerFit): string;
 export function makeAnimatedSticker(video: Buffer, meta?: StickerMeta, options?: { maxSeconds?: number; maxBytes?: number; allowSoundLimit?: boolean; fit?: StickerFit }): Promise<Buffer>;
 export function waveformFromPcm(pcm: Buffer, bars?: number): Uint8Array;

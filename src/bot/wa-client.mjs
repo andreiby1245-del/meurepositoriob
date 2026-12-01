@@ -44,7 +44,8 @@ import { createMemeMatcher } from './matcher.mjs';
 import { detectImageRequest, findImage } from './images.mjs';
 import { createTasteMemory } from './taste.mjs';
 import { createSoundMenu, parseMenuCommand } from './sound-menu.mjs';
-import { createGroupGreeter, buildUpdateNotice } from './greeter.mjs';
+import { createGroupGreeter, buildUpdateNotice, buildWelcomeImage } from './greeter.mjs';
+import { stickerTimings } from './media.mjs';
 import { createMemeCatalog } from './memes.mjs';
 import { createAiMemory, parseMemoryCommand, buildProfilePrompt, PROFILE_SYSTEM } from './memory.mjs';
 import { resolveIntervals, resolvePoints, resolveLimits } from './defaults.mjs';
@@ -573,9 +574,13 @@ export function createWhatsAppController({
         const welcome = greeter.onParticipant({ action: 'add', chatId: event.id, userId: jid, pushName: null, botIds: ownIds, config, groupName });
         if (!welcome) continue;
         const number = String(jid).split('@')[0].split(':')[0].replace(/\D/g, '');
-        const content = number && /^\d+$/.test(number) && !String(jid).endsWith('@lid')
-          ? { text: `${welcome.text}\n@${number}`, mentions: [jid] }
-          : { text: welcome.text };
+        const caption = number && /^\d+$/.test(number) && !String(jid).endsWith('@lid') ? `${welcome.text}\n@${number}` : welcome.text;
+        const mentions = number && /^\d+$/.test(number) && !String(jid).endsWith('@lid') ? [jid] : undefined;
+        let content = { text: caption, mentions };
+        if (config.settings.welcomeImage !== false) {
+          const image = await buildWelcomeImage({ groupName, botName: config.settings.name, prefix: config.settings.prefix }).catch(() => null);
+          if (image) content = { image, caption, mentions };
+        }
         await activeSock.sendMessage(event.id, content);
         state.messagesHandled += 1;
         emitLog('BOT', `Boas-vindas enviadas${groupName ? ' em ' + groupName : ''}.`);
@@ -783,8 +788,8 @@ export function createWhatsAppController({
       allowLlm: quota.allow,
       explicit,
       searchImpl: async (query, options) => {
-        if (options?.raw) return searchWebResults(query, { braveKey: config.settings.braveKey });
-        return searchWeb(query, { braveKey: config.settings.braveKey });
+        if (options?.raw) return searchWebResults(query, { braveKey: config.settings.braveKey, tavilyKey: config.settings.tavilyKey, serperKey: config.settings.serperKey });
+        return searchWeb(query, { braveKey: config.settings.braveKey, tavilyKey: config.settings.tavilyKey, serperKey: config.settings.serperKey });
       },
     });
 
@@ -1170,6 +1175,7 @@ export function createWhatsAppController({
     if (origin === 'menu') how = `🎵 *Som escolhido:* ${meme.title} (${opusResult.seconds}s, ${sourceLabel})`;
     else if (origin === 'ai') how = `✨ *Sugestão da IA:* ${meme.title} (${opusResult.seconds}s, ${sourceLabel})${seen ? `\n_Vi ${where}: ${seen}._` : ''}`;
     else if (origin === 'random') how = `🎲 *Sorteado:* ${meme.title} (${opusResult.seconds}s, ${sourceLabel})`;
+    else if (origin === 'fsw' && method === 'link') how = `🔗 *Som do link:* ${meme.title} (${opusResult.seconds}s, ${sourceLabel})`;
     else if (origin === 'fsw') how = method === 'random'
       ? `🔎 Não achei um som parecido com "*${query}*"; usei um aleatório: *${meme.title}* (${opusResult.seconds}s, ${sourceLabel}).`
       : `🔎 *Som para "${query}":* ${meme.title} (${opusResult.seconds}s, ${sourceLabel})\n_${method === 'ai' ? 'Escolhido pela IA' : 'Escolhido por palavras-chave'}._`;
@@ -1191,12 +1197,14 @@ export function createWhatsAppController({
   }
 
   /** !fsw: a pessoa escreveu o som que quer; a IA (ou as palavras-chave) escolhe entre os candidatos. */
-  async function sendMemeSoundSticker(activeSock, jid, rawMsg, { mediaTarget, query, config, sender, stickerCaption, stickerMeta }) {
+  async function sendMemeSoundSticker(activeSock, jid, rawMsg, { mediaTarget, query, config, sender, stickerCaption, stickerMeta, fixedItem = null }) {
     const { items } = await memes.ensure();
     const tasteProfile = await taste.profile(jid).catch(() => null);
     const tasteForChoice = tasteProfile ? { avoid: tasteProfile.avoid, scores: tasteProfile.scores, note: taste.describe(tasteProfile) } : null;
     const media = await prepareMemeMedia(activeSock, mediaTarget);
-    const choice = await memeMatcher.choose({ image: null, text: query, isVideo: media.isVideo, items, settings: config.settings, allowAi: hasLlmProvider(config.settings), recentFiles: [], taste: tasteForChoice });
+    const choice = fixedItem
+      ? { item: fixedItem, method: 'link', analysis: null }
+      : await memeMatcher.choose({ image: null, text: query, isVideo: media.isVideo, items, settings: config.settings, allowAi: hasLlmProvider(config.settings), recentFiles: [], taste: tasteForChoice });
     await deliverMemeSticker(activeSock, jid, rawMsg, { item: choice.item, media, mediaTarget, config, sender, stickerCaption, stickerMeta, origin: 'fsw', query, method: choice.method, mood: choice.analysis?.mood || null });
   }
 
@@ -1286,7 +1294,7 @@ export function createWhatsAppController({
     // Vídeo: procura um link de plataforma nos resultados da pesquisa e baixa com o !b.
     if (!isCommandActive(config, 'b', 'download')) return false;
     const subject = query.replace(/\b(v[íi]deo|videos?|clipe|trailer|de|do|da|sobre|me\s+(mostra|manda|envia|traz))\b/gi, ' ').replace(/\s+/g, ' ').trim() || query;
-    const results = await searchWebResults(`${subject} vídeo youtube`, { braveKey: config.settings.braveKey }).catch(() => []);
+    const results = await searchWebResults(`${subject} vídeo youtube`, { braveKey: config.settings.braveKey, tavilyKey: config.settings.tavilyKey, serperKey: config.settings.serperKey }).catch(() => []);
     const link = results.map(item => item.url).find(url => isPlatformUrl(url));
     if (!link) return false;
     const clip = await downloadVideo(link, { prefix: config.settings.prefix, cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }).catch(() => null);
@@ -1529,12 +1537,12 @@ export function createWhatsAppController({
           let answer = null;
           if (useAi) {
             try {
-              const results = await searchWebResults(query, { braveKey: config.settings.braveKey });
+              const results = await searchWebResults(query, { braveKey: config.settings.braveKey, tavilyKey: config.settings.tavilyKey, serperKey: config.settings.serperKey });
               answer = summarizeForWhatsApp(results, query);
             } catch {}
           }
           if (!answer) {
-            answer = await searchWeb(query, { braveKey: config.settings.braveKey || process.env.BRAVE_SEARCH_API_KEY });
+            answer = await searchWeb(query, { braveKey: config.settings.braveKey || process.env.BRAVE_SEARCH_API_KEY, tavilyKey: config.settings.tavilyKey, serperKey: config.settings.serperKey });
           }
 
           const topics = topicByJid.get(jid) || [];
@@ -1755,9 +1763,15 @@ export function createWhatsAppController({
               }
             }
           }
+          // !fsw com LINK de som (Myinstants ou Melhores Memes): usa exatamente aquele som.
+          const linkItem = mode === 'fsw' && /^https?:\/\//i.test(query) ? await memes.resolveSoundLink(query).catch(() => null) : null;
+          if (mode === 'fsw' && /^https?:\/\//i.test(query) && !linkItem) {
+            await sendSafe(activeSock, jid, { text: `Esse link não é de um som que eu reconheça. Aceito links do *Myinstants* (página do som ou .mp3) e do *Melhores Memes* (página do post). Ou descreva o som: *${prefix}fsw risada de bebê*.` }, rawMsg);
+            return;
+          }
           if (mode === 'fsw' && query.length < 2) {
             await sendSafe(activeSock, jid, {
-              text: `🔎 *${prefix}fsw* = figurinha com um *som de meme parecido com o que você escrever*.\n\nEnvie, encaminhe ou responda a uma *foto ou vídeo* com *${prefix}fsw risada de bebê* (ou "gato assustado", "tiro", "sad violin"…) e eu acho o som mais parecido e coloco na figurinha.`,
+              text: `🔎 *${prefix}fsw* = figurinha com um *som de meme parecido com o que você escrever*.\n\nEnvie, encaminhe ou responda a uma *foto ou vídeo* com *${prefix}fsw risada de bebê* (ou "gato assustado", "tiro", "sad violin"…). Também aceita o *link* de um som do Myinstants ou do Melhores Memes: *${prefix}fsw https://www.myinstants.com/pt/instant/…*`,
             }, rawMsg);
             return;
           }
@@ -1784,7 +1798,7 @@ export function createWhatsAppController({
           }
           if (!(await gate('soundSticker'))) return;
           await working('recording');
-          await sendMemeSoundSticker(activeSock, jid, rawMsg, { mediaTarget, query, config, sender, stickerCaption, stickerMeta });
+          await sendMemeSoundSticker(activeSock, jid, rawMsg, { mediaTarget, query: linkItem ? linkItem.title : query, config, sender, stickerCaption, stickerMeta, fixedItem: linkItem });
           return;
         }
         if (featureName === 'fst') {
@@ -1876,7 +1890,14 @@ export function createWhatsAppController({
         }
       }
 
-      const textReply = reply(config, parsed.text);
+      let textReply = reply(config, parsed.text);
+      if (parsed.name === 'ping' && textReply) {
+        const latency = rawTs > 0 ? Math.max(0, Math.round(Date.now() - rawTs * 1000)) : null;
+        const rows = stickerTimings.summary();
+        const fmt = ms => ms >= 1000 ? (ms / 1000).toFixed(1).replace('.', ',') + ' s' : ms + ' ms';
+        const lines = rows.length ? rows.map(row => `• *${row.kind}*: ${fmt(row.avg)} em média (${row.count}x) · última ${fmt(row.last)}`).join('\n') : '• _Nenhuma figurinha gerada nesta sessão ainda._';
+        textReply += `\n\n⏱️ *Tempo das figurinhas (geração):*\n${lines}` + (latency !== null ? `\n_${latency} ms entre sua mensagem chegar e eu responder._` : '');
+      }
       if (textReply) {
         await sendSafe(activeSock, jid, { text: textReply }, rawMsg);
         state.messagesHandled += 1;

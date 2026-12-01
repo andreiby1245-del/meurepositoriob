@@ -31,6 +31,11 @@ export type BotSettings = {
   stickerTextOverlay?: boolean;
   /** Enquadramento 512×512: 'contain' (inteira, padrão) ou 'cover' (cheia, recortada). */
   stickerFit?: 'contain' | 'cover';
+  /** Cartão de imagem junto com as boas-vindas (padrão ligado). */
+  welcomeImage?: boolean;
+  /** Chaves opcionais de pesquisa (além da Brave). */
+  tavilyKey?: string;
+  serperKey?: string;
   pointsNotify?: 'smart' | 'always' | 'never';
   intervals?: Intervals;
   points?: PointsConfig;
@@ -190,6 +195,7 @@ export function initialWorkspace(): Workspace {
       smartVoicePreset: 'fun',
       stickerTextOverlay: false,
       stickerFit: 'contain',
+      welcomeImage: true,
       pointsNotify: 'smart',
       strictCommands: true,
       gameAnswersWithoutPrefix: false,

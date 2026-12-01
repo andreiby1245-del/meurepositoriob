@@ -386,7 +386,11 @@ function renderLimits() {
           <div class="panel-hd" style="margin:-4px 0 12px;padding:0 0 12px"><h2>🎯 O que o bot reconhece</h2><span class="tag">${strict ? 'só comandos' : 'comandos + natural'}</span></div>
           <label class="local-check"><input type="checkbox" id="rcStrict" ${strict ? 'checked' : ''}/> <b>Só comandos</b> — o bot só age quando a mensagem começa com <code>${prefix}</code> e é um comando ativo da lista</label>
           <p class="plus-note">Ligado (padrão): conversa comum, pedidos em linguagem natural, textos como <code>${prefix}${prefix}${prefix}</code> e comandos desconhecidos ou pausados são <b>ignorados em silêncio</b>. A IA continua disponível pelo comando <code>${prefix}ia</code>. Desligado: o bot volta a entender pedidos escritos naturalmente e a conversar no privado.</p>
-          <label class="local-check"><input type="checkbox" id="rcGames" ${s.gameAnswersWithoutPrefix === true ? 'checked' : ''}/> Aceitar respostas de jogos sem prefixo (responder só <code>b</code> em vez de <code>${prefix}r b</code>)</label>
+          <label class="local-check"><input type="checkbox" id="rcWelcomeImg" ${s.welcomeImage !== false ? 'checked' : ''}/> Enviar um <b>cartão de boas-vindas</b> (imagem) junto com a saudação a quem entra no grupo</label>
+          <div class="row-2" style="margin-top:10px">
+            <label class="fld">Chave Tavily (pesquisa ${prefix}p — opcional)<input id="skTavily" type="password" class="mono" maxlength="240" autocomplete="off" placeholder="${s.tavilyKey ? 'Salva — cole outra para trocar' : 'Cole a chave aqui'}"/><small class="plus-note" style="margin:4px 0 0">Gratuita em <a href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">app.tavily.com ↗</a></small></label>
+            <label class="fld">Chave Serper (pesquisa ${prefix}p — opcional)<input id="skSerper" type="password" class="mono" maxlength="240" autocomplete="off" placeholder="${s.serperKey ? 'Salva — cole outra para trocar' : 'Cole a chave aqui'}"/><small class="plus-note" style="margin:4px 0 0">Gratuita (2.500 buscas) em <a href="https://serper.dev" target="_blank" rel="noopener noreferrer">serper.dev ↗</a></small></label>
+          </div>
           <p class="plus-note">Desligado (padrão): nos jogos responde-se com <code>${prefix}r resposta</code>. Ligado: enquanto houver jogo ativo naquela conversa, letras, números e palavras soltas contam como resposta.</p>
           <div style="display:flex;justify-content:flex-end"><button class="btn pri" type="submit">Salvar reconhecimento</button></div>
         </form>
@@ -473,6 +477,9 @@ async function saveRecognition(e) {
     const d = await plusPost('/plus-config', {
       strictCommands: document.getElementById('rcStrict').checked,
       gameAnswersWithoutPrefix: document.getElementById('rcGames').checked,
+      welcomeImage: document.getElementById('rcWelcomeImg').checked,
+      tavilyKey: document.getElementById('skTavily').value.trim() || null,
+      serperKey: document.getElementById('skSerper').value.trim() || null,
     });
     appConfig = d.config; plus = d.plus;
     document.activeElement?.blur();

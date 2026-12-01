@@ -249,6 +249,7 @@ export function migrateConfig(input) {
   setDefault('smartVoicePreset', 'fun');
   setDefault('stickerTextOverlay', false);
   setDefault('stickerFit', 'contain');
+  setDefault('welcomeImage', true);
   setDefault('pointsNotify', 'smart');
   // Só comandos: nada fora do padrão "prefixo + comando ativo" aciona o bot.
   setDefault('strictCommands', true);

@@ -468,6 +468,14 @@ if (process.argv.includes('--console')) {
         if (VOICE_PRESET_IDS.includes(body.smartVoicePreset)) s.smartVoicePreset = body.smartVoicePreset;
         if (typeof body.stickerTextOverlay === 'boolean') s.stickerTextOverlay = body.stickerTextOverlay;
         if (body.stickerFit === 'contain' || body.stickerFit === 'cover') s.stickerFit = body.stickerFit;
+        if (typeof body.welcomeImage === 'boolean') s.welcomeImage = body.welcomeImage;
+        for (const field of ['tavilyKey', 'serperKey']) {
+          if (typeof body[field] !== 'string') continue;
+          const value = body[field].trim();
+          if (!value) { delete s[field]; continue; }
+          if (!/^[\x21-\x7E]{10,240}$/.test(value)) throw new Error('A chave de pesquisa parece inválida (confira se copiou inteira, sem espaços).');
+          s[field] = value;
+        }
         if (typeof body.strictCommands === 'boolean') s.strictCommands = body.strictCommands;
         if (typeof body.gameAnswersWithoutPrefix === 'boolean') s.gameAnswersWithoutPrefix = body.gameAnswersWithoutPrefix;
         if (typeof body.aiGroupLearning === 'boolean') s.aiGroupLearning = body.aiGroupLearning;
