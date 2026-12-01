@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { watchFile, unwatchFile } from 'node:fs';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
@@ -15,7 +15,7 @@ import { textToSpeechMp3 } from './media.mjs';
 import { createDataStore, LEVELS } from './store.mjs';
 import { createUpdater, describeSource, RESTART_CODE, RESTART_INSTALL_CODE } from './updater.mjs';
 import { migrateConfig, resolveIntervals, resolvePoints, resolveLimits, resolveUpdate, VOICE_PRESET_IDS, POINTS_NOTIFY_MODES } from './defaults.mjs';
-import { listProviders, testProviders } from './llm.mjs';
+import { listProviders, testProviders, PROVIDER_ORDER, PROVIDERS, KEY_SETTINGS, keylessEnabled, resetModelCache } from './llm.mjs';
 import { GAME_LIST } from './games.mjs';
 
 const baseDir = dirname(fileURLToPath(import.meta.url));
@@ -102,17 +102,14 @@ if (process.argv.includes('--console')) {
 
   /** As chaves das IAs gratuitas nunca vão inteiras para o navegador — só uma prévia mascarada. */
   function publicConfig(cfg) {
-    const { groqKey, geminiKey, ...settings } = cfg?.settings || {};
-    return {
-      ...cfg,
-      settings: {
-        ...settings,
-        aiKeys: {
-          groq: maskKey(groqKey || process.env.GROQ_API_KEY),
-          gemini: maskKey(geminiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
-        },
-      },
-    };
+    const settings = { ...(cfg?.settings || {}) };
+    const aiKeys = {};
+    for (const id of PROVIDER_ORDER) {
+      const info = PROVIDERS[id];
+      aiKeys[id] = maskKey(settings[info.setting] || info.keys.map(name => process.env[name]).find(Boolean));
+      delete settings[info.setting];
+    }
+    return { ...cfg, settings: { ...settings, aiKeys } };
   }
 
   function maskPhone(id) {
@@ -138,9 +135,14 @@ if (process.argv.includes('--console')) {
       intervals: resolveIntervals(cfg.settings),
       points: resolvePoints(cfg.settings),
       limits: resolveLimits(cfg.settings),
-      ai: { providers: listProviders(cfg.settings).map(provider => ({ id: provider.id, label: provider.label })) },
+      ai: {
+        providers: listProviders(cfg.settings).map(provider => ({ id: provider.id, label: provider.label })),
+        keyless: keylessEnabled(cfg.settings),
+        catalog: PROVIDER_ORDER.map(id => ({ id, label: PROVIDERS[id].label, signup: PROVIDERS[id].signup, setting: PROVIDERS[id].setting, note: PROVIDERS[id].note || '', vision: PROVIDERS[id].preferVision.length > 0 || PROVIDERS[id].fallbackVision.length > 0 })),
+      },
       memory: await controller.getAiMemory().summary().catch(() => null),
       memes: await controller.getMemes().info().catch(() => null),
+      taste: await controller.getTaste().summary().catch(() => null),
     };
   }
 
@@ -172,6 +174,13 @@ if (process.argv.includes('--console')) {
     const result = await updater.apply();
     let restarting = false;
     if (result.applied > 0) {
+      // Deixa o aviso para a próxima conexão: o núcleo vai reiniciar e o WhatsApp reconecta.
+      try {
+        await mkdir(dataDir, { recursive: true });
+        await writeFile(join(dataDir, 'aviso-atualizacao.json'), JSON.stringify({ fromVersion: result.fromVersion || appVersion, toVersion: result.version, notes: updater.status().notes || null, files: result.files || [], at: new Date().toISOString() }, null, 2), 'utf8');
+      } catch (error) {
+        pushLog({ level: 'WARN', text: 'Não consegui preparar o aviso de atualização para os grupos: ' + String(error?.message || error).slice(0, 100) });
+      }
       pushLog({ level: 'OK', text: `Atualização ${origin} importada: ${result.applied} arquivo(s)${result.version ? ' · v' + result.version : ''}.` });
       if (result.restart) {
         restarting = requestRestart(result.needsInstall ? RESTART_INSTALL_CODE : RESTART_CODE);
@@ -250,7 +259,7 @@ if (process.argv.includes('--console')) {
   const controller = createWhatsAppController({
     authDir: join(baseDir, 'sessao-whatsapp'),
     store,
-    getConfig: () => loadConfig().catch(() => initialConfig),
+    getConfig: async () => ({ ...(await loadConfig().catch(() => initialConfig)), version: appVersion }),
     onLog(entry) {
       pushLog(entry);
       const time = new Date(entry.at).toLocaleTimeString('pt-BR', { hour12: false });
@@ -458,16 +467,29 @@ if (process.argv.includes('--console')) {
         if (typeof body.smartVoice === 'boolean') s.smartVoice = body.smartVoice;
         if (VOICE_PRESET_IDS.includes(body.smartVoicePreset)) s.smartVoicePreset = body.smartVoicePreset;
         if (typeof body.stickerTextOverlay === 'boolean') s.stickerTextOverlay = body.stickerTextOverlay;
+        if (body.stickerFit === 'contain' || body.stickerFit === 'cover') s.stickerFit = body.stickerFit;
+        if (typeof body.welcomeImage === 'boolean') s.welcomeImage = body.welcomeImage;
+        for (const field of ['tavilyKey', 'serperKey']) {
+          if (typeof body[field] !== 'string') continue;
+          const value = body[field].trim();
+          if (!value) { delete s[field]; continue; }
+          if (!/^[\x21-\x7E]{10,240}$/.test(value)) throw new Error('A chave de pesquisa parece inválida (confira se copiou inteira, sem espaços).');
+          s[field] = value;
+        }
         if (typeof body.strictCommands === 'boolean') s.strictCommands = body.strictCommands;
         if (typeof body.gameAnswersWithoutPrefix === 'boolean') s.gameAnswersWithoutPrefix = body.gameAnswersWithoutPrefix;
         if (typeof body.aiGroupLearning === 'boolean') s.aiGroupLearning = body.aiGroupLearning;
-        for (const field of ['groqKey', 'geminiKey']) {
-          if (body[field] === null) { delete s[field]; continue; }
+        if (typeof body.aiKeylessFallback === 'boolean') s.aiKeylessFallback = body.aiKeylessFallback;
+        let keysChanged = false;
+        for (const field of KEY_SETTINGS) {
+          if (body[field] === null) { delete s[field]; keysChanged = true; continue; }
           if (typeof body[field] !== 'string' || !body[field].trim()) continue;
           const value = body[field].trim();
           if (!/^[\x21-\x7E]{10,240}$/.test(value)) throw new Error('A chave de API parece inválida (confira se copiou inteira, sem espaços).');
           s[field] = value;
+          keysChanged = true;
         }
+        if (keysChanged) resetModelCache();
         await saveConfig(cfg);
         pushLog({ level: 'OK', text: 'Intervalos, pontos, limites e IA salvos — já valem sem reiniciar.' });
         sendJson(200, { config: publicConfig(cfg), plus: await plusState() });
@@ -478,10 +500,10 @@ if (process.argv.includes('--console')) {
         const cfg = await loadConfig();
         const report = await testProviders(cfg.settings);
         pushLog({
-          level: report.some(item => item.ok) ? 'OK' : 'WARN',
+          level: report.some(item => item.ok && !item.keyless) ? 'OK' : 'WARN',
           text: report.length
-            ? `Teste das IAs: ${report.map(item => `${item.label} ${item.ok ? 'ok' : 'falhou'}`).join(' · ')}.`
-            : 'Teste das IAs: nenhuma chave gratuita configurada ainda.',
+            ? `Teste das IAs: ${report.map(item => `${item.label} ${item.ok ? 'ok' + (item.vision ? (item.vision.ok ? ' (visão ok)' : ' (sem visão)') : '') : 'falhou'}`).join(' · ')}.`
+            : 'Teste das IAs: nenhuma chave configurada e a reserva sem chave está desligada.',
         });
         sendJson(200, { report });
         return;
@@ -638,7 +660,7 @@ if (process.argv.includes('--console')) {
       if (req.method === 'POST' && url.pathname === '/test') {
         if (!isLocalOrigin()) { res.writeHead(403); res.end(); return; }
         const body = await readJsonBody();
-        const cfg = await loadConfig().catch(() => initialConfig);
+        const cfg = { ...(await loadConfig().catch(() => initialConfig)), version: appVersion };
         const input = String(body.input || '').trim();
         pushLog({ level: 'CMD', text: input });
         const out = reply(cfg, input);

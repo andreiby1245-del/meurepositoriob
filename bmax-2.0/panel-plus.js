@@ -386,7 +386,11 @@ function renderLimits() {
           <div class="panel-hd" style="margin:-4px 0 12px;padding:0 0 12px"><h2>🎯 O que o bot reconhece</h2><span class="tag">${strict ? 'só comandos' : 'comandos + natural'}</span></div>
           <label class="local-check"><input type="checkbox" id="rcStrict" ${strict ? 'checked' : ''}/> <b>Só comandos</b> — o bot só age quando a mensagem começa com <code>${prefix}</code> e é um comando ativo da lista</label>
           <p class="plus-note">Ligado (padrão): conversa comum, pedidos em linguagem natural, textos como <code>${prefix}${prefix}${prefix}</code> e comandos desconhecidos ou pausados são <b>ignorados em silêncio</b>. A IA continua disponível pelo comando <code>${prefix}ia</code>. Desligado: o bot volta a entender pedidos escritos naturalmente e a conversar no privado.</p>
-          <label class="local-check"><input type="checkbox" id="rcGames" ${s.gameAnswersWithoutPrefix === true ? 'checked' : ''}/> Aceitar respostas de jogos sem prefixo (responder só <code>b</code> em vez de <code>${prefix}r b</code>)</label>
+          <label class="local-check"><input type="checkbox" id="rcWelcomeImg" ${s.welcomeImage !== false ? 'checked' : ''}/> Enviar um <b>cartão de boas-vindas</b> (imagem) junto com a saudação a quem entra no grupo</label>
+          <div class="row-2" style="margin-top:10px">
+            <label class="fld">Chave Tavily (pesquisa ${prefix}p — opcional)<input id="skTavily" type="password" class="mono" maxlength="240" autocomplete="off" placeholder="${s.tavilyKey ? 'Salva — cole outra para trocar' : 'Cole a chave aqui'}"/><small class="plus-note" style="margin:4px 0 0">Gratuita em <a href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">app.tavily.com ↗</a></small></label>
+            <label class="fld">Chave Serper (pesquisa ${prefix}p — opcional)<input id="skSerper" type="password" class="mono" maxlength="240" autocomplete="off" placeholder="${s.serperKey ? 'Salva — cole outra para trocar' : 'Cole a chave aqui'}"/><small class="plus-note" style="margin:4px 0 0">Gratuita (2.500 buscas) em <a href="https://serper.dev" target="_blank" rel="noopener noreferrer">serper.dev ↗</a></small></label>
+          </div>
           <p class="plus-note">Desligado (padrão): nos jogos responde-se com <code>${prefix}r resposta</code>. Ligado: enquanto houver jogo ativo naquela conversa, letras, números e palavras soltas contam como resposta.</p>
           <div style="display:flex;justify-content:flex-end"><button class="btn pri" type="submit">Salvar reconhecimento</button></div>
         </form>
@@ -405,10 +409,11 @@ function renderLimits() {
       <div style="display:grid;gap:14px;align-content:start">
         <form class="panel form-pad" onsubmit="saveAiPlus(event)">
           <div class="panel-hd" style="margin:-4px 0 12px;padding:0 0 12px"><h2>🤖 IA gratuita mais inteligente</h2>
-            <span class="tag">${providers.length ? esc(providers.map(p => p.label).join(' + ')) : 'sem chave'}</span></div>
-          ${providers.length ? '' : `<div class="plus-status wait">Sem chave, o bot continua respondendo com o motor local + pesquisa. Cole uma chave gratuita abaixo para respostas de verdade e para a <b>voz que enxerga a imagem</b>.</div>`}
-          ${keyField('aiGroqKey', 'Chave Groq (rápida — texto e imagem)', keys.groq, 'https://console.groq.com/keys', 'Gratuita, sem cartão.')}
-          ${keyField('aiGeminiKey', 'Chave Google Gemini (reserva — texto e imagem)', keys.gemini, 'https://aistudio.google.com/apikey', 'Gratuita, sem cartão.')}
+            <span class="tag">${providers.length ? esc(providers.map(p => p.label).join(' + ')) : (plus.ai?.keyless ? 'só reserva sem chave' : 'sem chave')}</span></div>
+          ${providers.length ? '' : `<div class="plus-status wait">Sem chave, o bot responde pela <b>reserva sem chave</b> (texto, mais lenta) ou pelo motor local + pesquisa. Cole ao menos uma chave gratuita abaixo — para a <b>voz que enxerga a imagem</b> e o <code>${prefix}fsa</code> inteligente, use Gemini, OpenRouter ou Mistral (a Groq não tem mais modelo gratuito com visão).</div>`}
+          <p class="plus-note" style="margin-top:0">Os modelos são descobertos automaticamente na sua conta (lista renovada a cada 6 h); quando um provedor aposenta um modelo, o bot troca sozinho. Pode cadastrar várias chaves: o bot usa a primeira que responder, na ordem abaixo.</p>
+          ${(plus.ai?.catalog || []).map(p => keyField('aiKey_' + p.id, `Chave ${esc(p.label)} (${p.vision ? 'texto e imagem' : 'só texto'})`, keys[p.id], p.signup, esc(p.note || (p.id === 'openai' ? 'Paga (opcional).' : 'Gratuita, sem cartão.')))).join('')}
+          <label class="local-check"><input type="checkbox" id="aiKeyless" ${plus.ai?.keyless !== false ? 'checked' : ''}/> Reserva sem chave (Pollinations) quando nenhuma chave responder — só texto, mais lenta, e as perguntas passam por um serviço público</label>
           <div class="row-2">
             ${num('lmAi', 'Perguntas de IA por pessoa/dia (0 = sem limite)', l.aiDaily, 0, 1000)}
             ${num('lmVision', 'Narrações inteligentes por pessoa/dia (0 = sem limite)', l.visionDaily, 0, 1000)}
@@ -421,12 +426,18 @@ function renderLimits() {
             <select id="svPreset">${Object.entries(voices).map(([id, name]) => `<option value="${id}" ${(s.smartVoicePreset || 'fun') === id ? 'selected' : ''}>${name}</option>`).join('')}</select>
           </label>
           <label class="local-check"><input type="checkbox" id="svOverlay" ${s.stickerTextOverlay === true ? 'checked' : ''}/> Escrever o texto por cima da figurinha (desligado = figurinha limpa)</label>
+          <label class="fld" style="margin-top:10px">Enquadramento das figurinhas (fotos e vídeos, sempre 512×512)
+            <select id="svFit">
+              <option value="contain" ${s.stickerFit !== 'cover' ? 'selected' : ''}>Inteira — mostra a foto/vídeo completo, sobras transparentes (padrão do WhatsApp)</option>
+              <option value="cover" ${s.stickerFit === 'cover' ? 'selected' : ''}>Cheia — preenche o quadro todo, recortando as pontas de retratos e paisagens</option>
+            </select>
+          </label>
           <div class="btn-row" style="justify-content:flex-end;margin-top:12px">
             <button class="btn" type="button" ${plusAiTesting ? 'disabled' : ''} onclick="testAiPlus()">${plusAiTesting ? 'Testando…' : 'Testar IA'}</button>
             <button class="btn pri" type="submit">Salvar IA e limites</button>
           </div>
           ${plusAiReport ? `<ul class="plus-files" style="margin-top:12px">${plusAiReport.length
-            ? plusAiReport.map(r => `<li><code>${esc(r.label)}</code><span>${r.ok ? '✅ respondeu em ' + r.ms + ' ms · ' + esc(r.model) : '⚠️ ' + esc(r.error)}</span></li>`).join('')
+            ? plusAiReport.map(r => `<li style="flex-direction:column;align-items:flex-start"><div style="display:flex;justify-content:space-between;width:100%;gap:12px"><code>${esc(r.label)}</code><span>${r.ok ? '✅ texto em ' + r.ms + ' ms · ' + esc(r.model) : '⚠️ ' + esc(r.error)}</span></div>${r.vision ? `<small class="plus-note" style="margin:2px 0 0">${r.vision.ok ? '👁️ visão ok (' + esc(r.vision.model) + ')' : '👁️ sem visão: ' + esc(r.vision.error)}</small>` : ''}${r.network ? `<small class="plus-note" style="margin:2px 0 0;color:${r.network.ok ? 'var(--muted)' : '#f1c1ba'}">🌐 ${esc(r.network.message)}</small>` : ''}${!r.ok && r.hint ? `<small class="plus-note" style="margin:2px 0 0;color:#e3dcb4">💡 ${esc(r.hint)}</small>` : ''}${!r.ok && r.tried && r.tried.length > 1 ? `<small class="plus-note" style="margin:2px 0 0">Tentativas: ${esc(r.tried.join(' · '))}</small>` : ''}</li>`).join('')
             : '<li><span>Nenhuma chave configurada ainda.</span></li>'}</ul>` : ''}
         </form>
         <div class="panel">
@@ -434,7 +445,8 @@ function renderLimits() {
           <div class="form-pad plus-help">
             <p>Perguntas de IA respondidas hoje: <b>${plus.rank.summary.aiToday}</b></p>
             <p>Figurinhas narradas pela IA hoje: <b>${plus.rank.summary.visionToday}</b></p>
-            <p>Áudios de meme para o <code>${prefix}fsa</code>: <b>${plus.memes ? plus.memes.count || plus.memes.fallbackCount : '…'}</b>${plus.memes && plus.memes.fetchedAt ? ' (lista do Myinstants de ' + esc(plusWhen(plus.memes.fetchedAt)) + ')' : plus.memes ? ' (lista reserva; a lista completa é baixada no primeiro uso)' : ''}</p>
+            ${plus.taste ? `<p>Gosto dos grupos (${prefix}fsa/${prefix}fsw): <b>${plus.taste.likes}</b> 👍 · <b>${plus.taste.dislikes}</b> 👎 em ${plus.taste.chats} conversa(s)</p>` : ''}
+            <p>Áudios de meme para <code>${prefix}fsa</code>/<code>${prefix}fsw</code>: <b>${plus.memes ? plus.memes.count || plus.memes.fallbackCount : '…'}</b>${plus.memes?.sources && Object.keys(plus.memes.sources).length ? ' (' + Object.entries(plus.memes.sources).map(([id, n]) => (id === 'melhoresmemes' ? 'Melhores Memes' : 'Myinstants') + ' ' + n).join(' + ') + ')' : ''}${plus.memes && plus.memes.fetchedAt ? ' (lista do Myinstants de ' + esc(plusWhen(plus.memes.fetchedAt)) + ')' : plus.memes ? ' (lista reserva; a lista completa é baixada no primeiro uso)' : ''}</p>
             <p style="color:var(--muted)">As camadas gratuitas têm limite próprio por dia (definido pela Groq e pelo Google e sujeito a mudança). O limite por pessoa acima serve para dividir essa cota entre todos.</p>
           </div>
         </div>
@@ -465,6 +477,9 @@ async function saveRecognition(e) {
     const d = await plusPost('/plus-config', {
       strictCommands: document.getElementById('rcStrict').checked,
       gameAnswersWithoutPrefix: document.getElementById('rcGames').checked,
+      welcomeImage: document.getElementById('rcWelcomeImg').checked,
+      tavilyKey: document.getElementById('skTavily').value.trim() || null,
+      serperKey: document.getElementById('skSerper').value.trim() || null,
     });
     appConfig = d.config; plus = d.plus;
     document.activeElement?.blur();
@@ -479,12 +494,14 @@ async function saveAiPlus(e) {
     smartVoice: document.getElementById('svOn').checked,
     smartVoicePreset: document.getElementById('svPreset').value,
     stickerTextOverlay: document.getElementById('svOverlay').checked,
+    stickerFit: document.getElementById('svFit').value,
     aiGroupLearning: document.getElementById('aiLearn').checked,
   };
-  const groq = document.getElementById('aiGroqKey').value.trim();
-  const gemini = document.getElementById('aiGeminiKey').value.trim();
-  if (groq) body.groqKey = groq;
-  if (gemini) body.geminiKey = gemini;
+  body.aiKeylessFallback = document.getElementById('aiKeyless').checked;
+  for (const p of (plus.ai?.catalog || [])) {
+    const value = document.getElementById('aiKey_' + p.id)?.value.trim();
+    if (value) body[p.setting] = value;
+  }
   try {
     const d = await plusPost('/plus-config', body);
     appConfig = d.config; plus = d.plus;
@@ -495,7 +512,8 @@ async function saveAiPlus(e) {
 }
 
 async function removeAiKey(inputId) {
-  const field = inputId === 'aiGroqKey' ? 'groqKey' : 'geminiKey';
+  const field = (plus.ai?.catalog || []).find(p => 'aiKey_' + p.id === inputId)?.setting;
+  if (!field) return;
   if (!confirm('Remover esta chave do PC?')) return;
   try {
     const d = await plusPost('/plus-config', { [field]: null });

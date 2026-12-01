@@ -122,6 +122,60 @@ Tempo mínimo entre comandos por pessoa e por tipo (com aviso único de quanto f
 - **IA que aprende com o grupo:** `!ia lembre que o churrasco é sábado` ensina um fato; a cada ~25 mensagens novas (no máximo a cada 6 h) a IA resume os assuntos, apelidos e o tom do grupo. Tudo entra como contexto nas respostas do `!ia` daquele grupo. `!ia o que você sabe` mostra; `!ia esqueça` apaga (só administradores). Fica em `dados/memoria-ia.json`; as mensagens em si não são gravadas e telefones, links e senhas nunca entram. Desligável em **Intervalos & IA grátis**.
 - Com `!ia` explícito, perguntas como "quando é o churrasco?" vão direto para a IA (que conhece o grupo) em vez de virar pesquisa na web.
 
+### 2.4.0 — IA mais direta, imagens e `!fsa` que combina com a foto
+- **Respostas só do que foi perguntado:** frases simples, 1 a 4 por resposta, sem links, fontes ou introduções. Se o assunto render mais, a IA convida a continuar; mande `!ia continua` (ou "me fala mais") e ela retoma de onde parou — a conversa fica na memória por 30 minutos por pessoa.
+- **Imagens:** `!ia me mostra uma foto da Torre Eiffel` → a IA entende o assunto, o bot busca uma foto com licença aberta (Wikipédia/Wikimedia Commons) e envia com legenda e crédito. Fotos de pessoas específicas e conteúdo impróprio são recusados.
+- **`!fsa` inteligente:** a IA descreve a foto (o que aparece + clima), uma pré-seleção por palavras-chave reduz os ~240 sons do Myinstants a 40 candidatos e a IA escolhe o que mais combina. O aviso diz o que ela viu e qual som escolheu. Sem chave de IA ou sem cota do dia, sorteia e avisa. Usa a mesma cota diária de "narração inteligente" do `!fs`.
+
+### 2.4.1 — IA: mais provedores gratuitos e modelos descobertos sozinhos
+- **Por que a Groq dizia "Modelo indisponível":** a Groq aposentou os modelos que o bot usava (`llama-3.3-70b`, `llama-3.1-8b` e o Llama 4 de visão) para contas gratuitas. O Google também aposentou o `gemini-2.5-flash` para projetos novos. Agora o bot **consulta a lista de modelos da sua conta** em cada provedor (renovada a cada 6 h) e troca sozinho quando algo é aposentado. O erro real da API aparece no botão **Testar IA**.
+- **Provedores gratuitos:** Groq (texto), Google Gemini (texto + visão), **OpenRouter** (texto + visão, modelos `:free`), **Cerebras** (texto) e **Mistral** (texto + visão). Cadastre quantas chaves quiser em **Intervalos & IA grátis**; a primeira que responder é usada, na ordem acima. A Groq **não tem mais modelo gratuito com visão**: para a narração por foto e o `!fsa` inteligente, tenha Gemini, OpenRouter ou Mistral.
+- **Reserva sem chave:** se nenhuma chave responder, o texto sai pela Pollinations (serviço público, mais lento, só texto). Desligável no painel.
+- **"Sem conexão com o provedor":** o teste agora diz onde a rede travou — DNS, firewall/antivírus/proxy ou certificado — e o que fazer.
+
+### 2.5.0 — `!fsa` com vídeo, `!fsw`, mais sons e gosto do grupo
+- **`!fsa` aceita vídeo:** a IA olha um quadro do vídeo e escolhe o som; a figurinha sai animada com o áudio do meme (vídeos longos são cortados em 10 s).
+- **`!fsw texto`:** `!fsw risada de bebê` em uma foto ou vídeo acha o som mais parecido com o que você escreveu (IA escolhe entre os candidatos; sem IA, por palavras-chave).
+- **Mais sons:** [Melhores Memes](https://melhoresmemes.com/audios) (memes brasileiros) somado ao Myinstants (~250 sons). **Pixabay** e **memeinstants.com** bloqueiam acesso automático (verificação de navegador) e não puderam entrar; a API oficial do Pixabay não cobre áudio.
+- **Aprende o gosto do grupo:** pedir `!fsa` de novo na mesma mídia = não gostou (o som é evitado); seguir em frente = gostou; responder **👍/👎** à figurinha (ou `!fsa 👍`) ensina direto. O estilo (mais zoeiro / mais leve) entra na escolha da IA. Fica em `dados/gosto-memes.json`.
+- **`!p` com foto/vídeo:** pesquisas que pedem foto enviam uma imagem livre (Wikipédia/Commons); que pedem vídeo baixam um vídeo público (precisa do yt-dlp); com chave de IA, a resposta vem resumida em frases simples. `!p assunto completo` mostra os links.
+- **Cerebras removida** da lista de provedores de IA.
+
+### 2.6.0 — `!fsa` virou menu de sons
+- Envie ou responda a uma **foto ou vídeo** com `!fsa`: o bot mostra uma **lista numerada de sons** (10 por página) do Myinstants e do Melhores Memes. Com chave de IA com visão, as 5 sugestões para a sua mídia aparecem primeiro (✨); os sons que o grupo rejeitou ficam no fim.
+- Escolha com `!fsa 3`. `!fsa mais` / `!fsa voltar` mudam de página; `!fsa buscar gato` filtra pelo nome (funciona em português, mesmo com títulos em inglês); `!fsa todos` volta à lista completa; `!fsa sorteio` deixa com o bot; `!fsa ia` usa a melhor sugestão; `!fsa cancelar` fecha.
+- O menu é por pessoa e dura 10 minutos. Com **Só comandos** desligado, um número solto ("3") também escolhe.
+- A escolha no menu conta como "gostou"; abrir o menu de novo na mesma mídia e trocar conta como "não gostou" do anterior; 👍/👎 respondendo à figurinha valem para aquela figurinha.
+
+### 2.6.1 — figurinhas no tamanho padrão do WhatsApp
+- **Sempre 512×512:** vídeos pesados eram reduzidos a 360, 300, 240 ou até 180 px para caber nos 500 KB do WhatsApp e ficavam pequenos/borrados. Agora a resolução nunca muda: para caber, o bot reduz quadros por segundo e qualidade e, em último caso, a duração (10 s → 8 s → 6 s). Fotos já saíam em 512×512.
+- **Enquadramento (fotos e vídeos):** em **Intervalos & IA grátis**, escolha *Inteira* (mídia completa no quadro, sobras transparentes — padrão do WhatsApp) ou *Cheia* (preenche o quadro recortando as pontas de retratos e paisagens). Vale para `!f`, `!fs`, `!fst`, `!a`, `!fsa` e `!fsw`.
+
+### 2.6.2 — IA: correções do "Testar IA" e novos provedores
+- **Gemini:** os modelos 3.x não aceitam mais `thinkingBudget` (só `thinkingLevel`); mandar o parâmetro errado fazia o modelo pensar em modo médio e estourar o tempo ("aborted due to timeout"). Corrigido por família de modelo. E quando o Google responde "use models/gemini-3.8-flash", o bot segue a dica na hora.
+- **Mistral:** "You need a subscription" = a conta não tem o plano de API ativado. Ative o plano gratuito *Experiment* em console.mistral.ai → Billing (pede verificação por telefone). O painel agora mostra essa dica.
+- **OpenRouter:** "Provider returned error" é falha do modelo gratuito específico; o bot tenta os outros `:free` em vez de desistir.
+- **OpenAI:** "no credits remaining" → é paga; sem créditos, a chave é ignorada.
+- **Novos provedores gratuitos:** **NVIDIA NIM** (chave `nvapi-` em build.nvidia.com, ~40 pedidos/min, com visão) e **SambaNova** (cloud.sambanova.ai, plano gratuito limitado).
+- **GitHub Models não existe mais:** o serviço foi desligado em 30/07/2026 e o endpoint só devolve "OK"/410. Versões modificadas do bot que o incluíam nunca vão funcionar com ele.
+- Serviço que devolve texto em vez de JSON (proxy/portal ou serviço desligado) agora é explicado no teste, e sobrecarga de um modelo ("overloaded") faz o bot tentar o próximo modelo da mesma conta.
+
+### 2.7.0 — aviso de atualização, boas-vindas e menu novo
+- **Aviso de atualização:** depois que o painel importa uma atualização e o bot religa, ele avisa nos grupos (e manda uma cópia para você) que foi atualizado, com a versão e o que mudou. Desligue pausando o comando `!avisodeatualizacao` (Módulos/Comandos).
+- **Boas-vindas:** quando alguém entra no grupo, o bot manda uma saudação com o nome do grupo e menciona a pessoa. Limite para não virar spam: uma vez por pessoa, no máximo 1 a cada 8 s e 20 por hora. Quando o próprio bot é adicionado, ele se apresenta. Desligue pausando `!bemvindo`.
+- **`!menu` novo:** agrupado por seção (figurinhas e som, jogos e ranking, IA, downloads, pesquisa, utilitários, respostas rápidas, geral), com um emoji por comando e cabeçalho com nome, versão e autoria. Quem personalizou o texto do menu mantém o seu.
+
+### 2.7.1 — tamanho da figurinha também no EXIF
+- Os bytes já saíam em 512×512 (2.6.1). Agora o tamanho também vai nos metadados EXIF (sticker-width e sticker-height), que é de onde o WhatsApp (iOS, Web, Business) lê para exibir. Sem isso, algumas figurinhas apareciam pequenas ou esticadas.
+
+### 2.8.0 — pesquisa com APIs, `!fsw` por link, tempos no `!ping`, boas-vindas com cartão
+- **`!fsw` com link:** junto com a foto/vídeo, cole o link de um som do Myinstants (página do som ou .mp3) ou de um post do Melhores Memes e a figurinha sai com exatamente esse som: `!fsw https://www.myinstants.com/pt/instant/…`.
+- **Pesquisa com APIs:** em **Intervalos & IA grátis** dá para colar chaves da **Tavily** e da **Serper** (gratuitas), além da Brave. A primeira que responder é usada; sem nenhuma chave, a busca sem chave segue como antes.
+- **`!ping`:** além do pong, mostra o tempo médio de geração das figurinhas por comando (`!f`, `!fs/!fsa/!fsw`, `!a/!fs`, `!fst`) e a latência da mensagem.
+- **Boas-vindas:** menção à pessoa + **cartão de imagem** com o nome do grupo (desligável em *O que o bot reconhece*).
+- **Desempenho:** os sons baixados ficam em cache em `dados/sons` (até 120 arquivos); repetir um som não baixa de novo.
+- O aviso de atualização nos grupos (2.7.0) continua valendo: a cada versão importada, os grupos recebem o que mudou.
+
 ## Como publicar e importar uma atualização (sem parar o bot)
 
 Vale para qualquer mudança nos arquivos do bot. Pré-requisito: o PC já estar na versão 2.2.0 ou superior — o painel local mostra a aba **Atualizações**. Se essa aba não existir, instale o pacote completo uma única vez (extraia o ZIP por cima da pasta e abra o `INICIAR-WINDOWS.bat`).

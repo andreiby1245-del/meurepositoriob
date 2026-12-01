@@ -4,7 +4,7 @@
  * Funciona 100% offline (sem chave) e fica ainda melhor com OPENAI_API_KEY opcional.
  */
 
-import { askLlm, hasLlmProvider, chatSystemPrompt } from './llm.mjs';
+import { askLlm, hasLlmProvider, chatSystemPrompt, tidyChatReply, isContinuationRequest } from './llm.mjs';
 
 // Perguntas que pedem informação de agora: a IA recebe resultados de pesquisa como contexto.
 const NEEDS_FRESH_INFO = /\b(hoje|agora|ontem|amanha|atual|atualmente|noticia|noticias|ultimo|ultima|ultimos|ultimas|recente|recentes|cotacao|preco|quanto custa|quanto esta|placar|resultado|quem ganhou|previsao|lancamento|estreia|202\d)\b/;
@@ -562,16 +562,18 @@ export async function runAiAssistant({
     }
     const llm = await askLlm({
       prompt: webContext
-        ? `${text}\n\nResultados de pesquisa na web de agora (baseie-se neles e cite a fonte quando ajudar):\n${webContext}`
+        ? `${text}\n\nInformações atuais encontradas na web (use só como base; não cite links nem nomes de sites na resposta):\n${webContext}`
         : text,
       system: chatSystemPrompt(ctx, extraContext),
       history: memory,
       settings,
+      maxTokens: isContinuationRequest(text) || /\b(detalh|explica melhor|passo a passo|lista|completo|tudo sobre)\b/i.test(normalizeText(text)) ? 700 : 380,
     });
     if (llm?.text) {
+      const reply = tidyChatReply(llm.text);
       return {
         mode: 'reply', command: null, args: '', intent: 'llm', confidence: 0.95,
-        reply: llm.text.slice(0, 1800), usedLlm: true, provider: llm.provider,
+        reply, usedLlm: true, provider: llm.provider,
       };
     }
   }

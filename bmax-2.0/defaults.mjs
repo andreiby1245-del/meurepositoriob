@@ -16,7 +16,10 @@ export const BUILTIN_MODULES = [
 ];
 
 export const BUILTIN_COMMANDS = [
-  { id: 'fsa', name: 'fsa', module: 'multimedia', enabled: true, description: 'Figurinha com áudio de meme aleatório (Myinstants) a partir de uma foto.', response: 'Envie, encaminhe ou responda a uma foto com {{prefixo}}fsa: eu sorteio um áudio de meme e aviso qual saiu.' },
+  { id: 'fsa', name: 'fsa', module: 'multimedia', enabled: true, description: 'Menu de sons de meme para você escolher e colocar na foto ou vídeo.', response: 'Envie, encaminhe ou responda a uma foto ou vídeo com {{prefixo}}fsa: eu mostro o menu de sons (Myinstants + Melhores Memes) e você escolhe com {{prefixo}}fsa 3. {{prefixo}}fsa buscar gato filtra; {{prefixo}}fsa sorteio deixa comigo.' },
+  { id: 'fsw', name: 'fsw', module: 'multimedia', enabled: true, description: 'Figurinha com som de meme parecido com o que você escrever (foto ou vídeo).', response: 'Envie uma foto ou vídeo com {{prefixo}}fsw risada de bebê (ou outro som) e eu acho o som mais parecido no Myinstants e no Melhores Memes.' },
+  { id: 'bemvindo', name: 'bemvindo', module: 'core', enabled: true, description: 'Sauda quem entra no grupo (automático).', response: 'As boas-vindas estão ligadas: quando alguém entra no grupo, eu mando uma saudação. Pause este comando em Módulos para desligar.' },
+  { id: 'avisodeatualizacao', name: 'avisodeatualizacao', module: 'core', enabled: true, description: 'Avisa os grupos quando o bot é atualizado (automático).', response: 'O aviso de atualização está ligado: depois de cada atualização importada pelo painel, eu aviso os grupos o que mudou. Pause este comando para desligar.' },
   { id: 'rank', name: 'rank', module: 'games', enabled: true, description: 'Mostra o ranking de pontos (figurinhas, vídeos e jogos).', response: 'Envie {{prefixo}}rank no WhatsApp para ver o ranking. {{prefixo}}rank geral mostra todos os grupos.' },
   { id: 'pontos', name: 'pontos', module: 'games', enabled: true, description: 'Mostra seus pontos, nível e limites de uso de hoje.', response: 'Envie {{prefixo}}pontos no WhatsApp para ver sua pontuação, nível e uso diário da IA.' },
   { id: 'jogos', name: 'jogos', module: 'games', enabled: true, description: 'Lista os jogos e as dificuldades disponíveis.', response: 'Jogos de {{bot}}: {{prefixo}}quiz, {{prefixo}}forca, {{prefixo}}conta, {{prefixo}}numero e {{prefixo}}anagrama. Acrescente facil, medio ou dificil.' },
@@ -128,6 +131,17 @@ const BUILTIN_TEXT_UPGRADES = [
       to: 'IA que aprende com o grupo: perguntas livres, lembre que … e esqueça.',
     },
   },
+  {
+    id: 'fsa',
+    description: {
+      from: ['Figurinha com áudio de meme aleatório (Myinstants) a partir de uma foto.', 'Figurinha com áudio de meme escolhido pela IA para combinar com a foto.', 'Figurinha com áudio de meme escolhido pela IA para combinar com a foto ou vídeo.'],
+      to: 'Menu de sons de meme para você escolher e colocar na foto ou vídeo.',
+    },
+    response: {
+      from: ['Envie, encaminhe ou responda a uma foto com {{prefixo}}fsa: eu sorteio um áudio de meme e aviso qual saiu.', 'Envie, encaminhe ou responda a uma foto com {{prefixo}}fsa: a IA olha a imagem e escolhe o som do Myinstants que mais combina (sem IA, sorteia).', 'Envie, encaminhe ou responda a uma foto ou vídeo com {{prefixo}}fsa: a IA olha a mídia e escolhe o som (Myinstants + Melhores Memes) que mais combina. Responda 👍/👎 para eu aprender.'],
+      to: 'Envie, encaminhe ou responda a uma foto ou vídeo com {{prefixo}}fsa: eu mostro o menu de sons (Myinstants + Melhores Memes) e você escolhe com {{prefixo}}fsa 3. {{prefixo}}fsa buscar gato filtra; {{prefixo}}fsa sorteio deixa comigo.',
+    },
+  },
 ];
 
 export function upgradeBuiltinTexts(commands) {
@@ -234,11 +248,14 @@ export function migrateConfig(input) {
   setDefault('smartVoice', true);
   setDefault('smartVoicePreset', 'fun');
   setDefault('stickerTextOverlay', false);
+  setDefault('stickerFit', 'contain');
+  setDefault('welcomeImage', true);
   setDefault('pointsNotify', 'smart');
   // Só comandos: nada fora do padrão "prefixo + comando ativo" aciona o bot.
   setDefault('strictCommands', true);
   setDefault('gameAnswersWithoutPrefix', false);
   setDefault('aiGroupLearning', true);
+  setDefault('aiKeylessFallback', true);
 
   for (const [key, resolver] of [
     ['intervals', resolveIntervals],

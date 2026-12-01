@@ -27,6 +27,7 @@ const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(mjs|js|css|html|json|md)$/
 let child = null;
 let stopping = false;
 let startedAt = 0;
+let lastUpdateRestartAt = 0;
 const crashes = [];
 
 function log(text) {
@@ -79,7 +80,7 @@ function start() {
   child = spawn(process.execPath, [...process.execArgv, corePath, ...process.argv.slice(2)], {
     cwd: baseDir,
     stdio: 'inherit',
-    env: { ...process.env, BMAX_SUPERVISED: '1' },
+    env: { ...process.env, BMAX_SUPERVISED: '1', ...(lastUpdateRestartAt ? { BMAX_UPDATED_FROM: String(lastUpdateRestartAt) } : {}) },
   });
   child.on('error', error => {
     console.error('[supervisor] Não foi possível iniciar o núcleo do bot:', error.message);
@@ -99,6 +100,9 @@ async function onExit(code, signal) {
       log('npm install não concluiu. Vou tentar iniciar mesmo assim; se falhar, a versão anterior volta sozinha.');
     }
     log('Carregando a nova versão...');
+    lastUpdateRestartAt = Date.now();
+    // A marca vale só para o núcleo que sobe agora; expira sozinha (um restart de queda não é atualização).
+    setTimeout(() => { lastUpdateRestartAt = 0; }, 60_000).unref?.();
     return start();
   }
   if (code === 0) return process.exit(0);

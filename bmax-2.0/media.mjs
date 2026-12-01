@@ -70,6 +70,10 @@ export async function attachStickerMetadata(webpBuffer, meta = {}) {
   if (meta.soundSha256) {
     metadata['sound-sha256'] = String(meta.soundSha256);
   }
+  // Dimensões no EXIF: o WhatsApp (e clientes como iOS/Web/Business) leem daqui para exibir a figurinha.
+  // Sem estes campos alguns clientes aplicam um tamanho próprio e a figurinha aparece esticada ou pequena.
+  metadata['sticker-width'] = STICKER_SIZE;
+  metadata['sticker-height'] = STICKER_SIZE;
   const jsonBuf = Buffer.from(JSON.stringify(metadata), 'utf8');
   const exifHeader = Buffer.from(WA_EXIF_HEADER);
   exifHeader.writeUInt32LE(jsonBuf.length, 14);
@@ -189,7 +193,7 @@ function textCardSvg(text, meta = {}) {
   );
 }
 
-export async function makeSticker(source, text = '', meta = {}) {
+async function makeStickerImpl(source, text = '', meta = {}, options = {}) {
   if (!Buffer.isBuffer(source) || source.length < 16 || source.length > 8 * 1024 * 1024) {
     throw new Error('Envie ou responda a uma imagem JPEG, PNG ou WebP com até 5 MB.');
   }
@@ -198,7 +202,7 @@ export async function makeSticker(source, text = '', meta = {}) {
   for (const quality of qualities) {
     const operation = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'warning', animated: false })
       .rotate()
-      .resize({ width: 512, height: 512, fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 }, withoutEnlargement: false });
+      .resize(stickerResize(options.fit));
     if (overlay) operation.composite([{ input: overlay, left: 0, top: 0 }]);
     const raw = await operation.webp({ quality, effort: 6, alphaQuality: 75, smartSubsample: true }).toBuffer();
     const out = await attachStickerMetadata(raw, { ...meta, width: 512, height: 512, emojis: ['🤖'] });
@@ -217,14 +221,14 @@ export async function makeTextSticker(text, meta = {}) {
   throw new Error('Não foi possível gerar a figurinha de texto dentro do limite de 100 KB.');
 }
 
-export async function makeAnimatedCardFromImage(source, text = '', meta = {}) {
+async function makeAnimatedCardFromImageImpl(source, text = '', meta = {}, options = {}) {
   if (!Buffer.isBuffer(source) || source.length < 16 || source.length > 8 * 1024 * 1024) {
     throw new Error('Envie ou responda a uma imagem JPEG, PNG ou WebP com até 5 MB.');
   }
   const overlay = captionSvg(text);
   const operation = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'warning', animated: false })
     .rotate()
-    .resize({ width: 512, height: 512, fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 }, withoutEnlargement: false });
+    .resize(stickerResize(options.fit));
   if (overlay) operation.composite([{ input: overlay, left: 0, top: 0 }]);
   const pngBuffer = await operation.png().toBuffer();
 
@@ -247,7 +251,7 @@ export async function makeAnimatedCardFromImage(source, text = '', meta = {}) {
   }
 }
 
-export async function makeAnimatedTextSticker(text, meta = {}) {
+async function makeAnimatedTextStickerImpl(text, meta = {}) {
   const svg = textCardSvg(text, meta);
   const pngBuffer = await sharp(svg).resize(512, 512).png().toBuffer();
   const dir = await mkdtemp(join(tmpdir(), 'bmax-animtxt-'));
@@ -307,7 +311,7 @@ export async function renderVoiceCardFrames(seedText = '', frames = 8) {
   return out;
 }
 
-export async function makeVoiceCardSticker(meta = {}, options = {}) {
+async function makeVoiceCardStickerImpl(meta = {}, options = {}) {
   const frames = await renderVoiceCardFrames(options.seed ?? Date.now());
   const dir = await mkdtemp(join(tmpdir(), 'bmax-voz-'));
   const outFile = join(dir, 'voz.webp');
@@ -844,9 +848,44 @@ export async function trimVideoClip(video, options = {}) {
   }
 }
 
-export async function makeAnimatedSticker(video, meta = {}, options = {}) {
-  const maxSeconds = Math.max(1, Math.min(10, Number(options.maxSeconds || 10)));
+/** Tamanho padrão de figurinha do WhatsApp: 512×512. */
+export const STICKER_SIZE = 512;
+
+/**
+ * Enquadramento no quadro 512×512:
+ *   'contain' (padrão do WhatsApp) — mídia inteira, centralizada, sobras transparentes; nada é cortado.
+ *   'cover'  — preenche o quadro todo, recortando as pontas do lado maior (figurinha "cheia").
+ */
+export const STICKER_FITS = ['contain', 'cover'];
+export function normalizeFit(value) {
+  return value === 'cover' ? 'cover' : 'contain';
+}
+
+/** Opções do sharp para encaixar uma foto no quadro, conforme o modo. */
+export function stickerResize(fit) {
+  const s = STICKER_SIZE;
+  return normalizeFit(fit) === 'cover'
+    ? { width: s, height: s, fit: 'cover', position: 'attention', withoutEnlargement: false }
+    : { width: s, height: s, fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 }, withoutEnlargement: false };
+}
+
+/**
+ * Filtro FFmpeg que encaixa qualquer proporção (retrato, paisagem, quadrado) no quadro 512×512
+ * sem cortar nem distorcer: reduz pelo lado maior e preenche o resto com transparência.
+ */
+export function stickerVideoFilter(fps, fit = 'contain') {
+  const s = STICKER_SIZE;
+  if (normalizeFit(fit) === 'cover') {
+    // Aumenta até cobrir o quadro e recorta o centro: figurinha cheia, sem bordas.
+    return `fps=${fps},scale=${s}:${s}:force_original_aspect_ratio=increase:flags=lanczos,crop=${s}:${s},setsar=1,format=yuva420p`;
+  }
+  return `fps=${fps},scale=${s}:${s}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${s}:${s}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1,format=yuva420p`;
+}
+
+async function makeAnimatedStickerImpl(video, meta = {}, options = {}) {
+  const requestedSeconds = Math.max(1, Math.min(10, Number(options.maxSeconds || 10)));
   const maxBytes = Number(options.maxBytes || ANIMATED_BYTES);
+  const fit = normalizeFit(options.fit);
   if (!Buffer.isBuffer(video) || video.length < 16 || video.length > MAX_PUBLIC_VIDEO) {
     throw new Error('Use um vídeo MP4 curto de até 10 segundos (máximo 15 MB).');
   }
@@ -857,33 +896,75 @@ export async function makeAnimatedSticker(video, meta = {}, options = {}) {
   const input = join(dir, 'entrada.mp4');
   try {
     await writeFile(input, video, { mode: 0o600 });
+    // A figurinha fica SEMPRE em 512×512 (padrão do WhatsApp). Para caber no limite de tamanho,
+    // a escada reduz só a taxa de quadros e a qualidade de compressão — nunca a resolução —
+    // e, em último caso, encurta a duração (10 s → 8 s → 6 s).
     const presets = [
-      [12, 512, 48],
-      [10, 360, 36],
-      [8, 300, 28],
-      [7, 240, 22],
-      [6, 200, 18],
-      [5, 180, 14],
+      [12, 48, requestedSeconds],
+      [10, 38, requestedSeconds],
+      [8, 30, requestedSeconds],
+      [7, 22, requestedSeconds],
+      [6, 16, requestedSeconds],
+      [6, 14, Math.min(requestedSeconds, 8)],
+      [5, 12, Math.min(requestedSeconds, 6)],
     ];
     let bestFallback = null;
+    let lastSeconds = requestedSeconds;
+    // Cada degrau recodifica o vídeo inteiro; para não demorar, o tamanho do primeiro resultado
+    // indica quantos degraus pular (o peso cai mais ou menos na proporção de fps × qualidade).
+    const weight = ([fps, quality, seconds]) => fps * (quality + 10) * seconds;
     for (let idx = 0; idx < presets.length; idx++) {
-      const [fps, size, quality] = presets[idx];
+      const [fps, quality, seconds] = presets[idx];
       const output = join(dir, `figurinha-${idx}.webp`);
-      const filter = `fps=${fps},scale=${size}:${size}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${size}:${size}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1,format=yuva420p`;
       await run(
         ffmpegPath(),
-        ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', '0', '-i', input, '-t', String(maxSeconds), '-an', '-vf', filter, '-loop', '0', '-c:v', 'libwebp_anim', '-quality', String(quality), '-compression_level', WEBP_ANIM_LEVEL, output],
-        24_000
+        ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', '0', '-i', input, '-t', String(seconds), '-an', '-vf', stickerVideoFilter(fps, fit), '-loop', '0', '-c:v', 'libwebp_anim', '-quality', String(quality), '-compression_level', WEBP_ANIM_LEVEL, output],
+        30_000
       );
       const info = await stat(output);
       if (info.size > 64) {
-        const withExif = await attachStickerMetadata(await readFile(output), { ...meta, width: size, height: size });
+        const withExif = await attachStickerMetadata(await readFile(output), { ...meta, width: STICKER_SIZE, height: STICKER_SIZE });
+        lastSeconds = seconds;
         if (withExif.length <= maxBytes) return withExif;
         if (withExif.length <= SOUND_STICKER_BYTES && !bestFallback) bestFallback = withExif;
+        // Pula para o degrau cujo peso estimado já cabe no limite (com folga de 15%).
+        const target = weight(presets[idx]) * (maxBytes / withExif.length) * 0.85;
+        let jump = idx + 1;
+        while (jump + 1 < presets.length && weight(presets[jump]) > target) jump += 1;
+        idx = jump - 1;
       }
     }
     if (options.allowSoundLimit && bestFallback) return bestFallback;
-    throw new Error('Este vídeo ficou acima do limite de 500 KB do WhatsApp. Encaminhe um vídeo mais curto (até 10s).');
+    throw new Error(`Este vídeo ficou acima do limite de 500 KB do WhatsApp mesmo em ${lastSeconds}s. Encaminhe um trecho mais curto ou com menos movimento.`);
+  } finally {
+    await safeCleanup(dir);
+  }
+}
+
+/**
+ * Um quadro representativo do vídeo (JPEG ~640px), para a IA de visão "ver" a cena.
+ * Pega o quadro em ~35% da duração (evita tela preta inicial e fim de transição).
+ */
+export async function extractVideoFrame(video, options = {}) {
+  if (!Buffer.isBuffer(video) || video.length < 16 || video.length > MAX_TRIM_INPUT) return null;
+  if (video.toString('ascii', 4, 8) !== 'ftyp') return null;
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-quadro-'));
+  const input = join(dir, 'entrada.mp4');
+  const output = join(dir, 'quadro.jpg');
+  try {
+    await writeFile(input, video, { mode: 0o600 });
+    const seconds = Math.max(0, Math.min(10, Number(options.maxSeconds || 10)));
+    const at = (Math.max(0.2, seconds * 0.35)).toFixed(2);
+    try {
+      await run(ffmpegPath(), ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', at, '-i', input, '-frames:v', '1', '-vf', "scale='min(640,iw)':-2", '-q:v', '4', output], 15_000);
+    } catch {
+      // Vídeo mais curto que o ponto pedido: tenta o primeiro quadro.
+      await run(ffmpegPath(), ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-frames:v', '1', '-vf', "scale='min(640,iw)':-2", '-q:v', '4', output], 15_000);
+    }
+    const frame = await readFile(output);
+    return frame.length > 1000 ? frame : null;
+  } catch {
+    return null;
   } finally {
     await safeCleanup(dir);
   }
@@ -983,3 +1064,34 @@ export async function downloadDirectMp4(input) {
   const address = await publicLookup(url.hostname);
   return requestMp4(url, address, 0);
 }
+
+// ───────── Tempos de geração (para o !ping) ─────────
+const timings = [];
+export const stickerTimings = {
+  record(kind, ms) {
+    timings.push({ kind, ms, at: Date.now() });
+    if (timings.length > 60) timings.splice(0, timings.length - 60);
+  },
+  /** Resumo por tipo: média, último e quantidade (das últimas 60 figurinhas). */
+  summary() {
+    const byKind = new Map();
+    for (const entry of timings) {
+      if (Date.now() - entry.at > 6 * 3600_000) continue;
+      const list = byKind.get(entry.kind) || [];
+      list.push(entry.ms);
+      byKind.set(entry.kind, list);
+    }
+    return [...byKind.entries()].map(([kind, list]) => ({ kind, count: list.length, avg: Math.round(list.reduce((a, b) => a + b, 0) / list.length), last: list[list.length - 1] })).sort((a, b) => b.count - a.count);
+  },
+};
+function timed(kind, fn) {
+  return async function (...args) {
+    const started = Date.now();
+    try { return await fn(...args); } finally { stickerTimings.record(kind, Date.now() - started); }
+  };
+}
+export const makeSticker = timed('!f', makeStickerImpl);
+export const makeAnimatedCardFromImage = timed('!fs/!fsa/!fsw', makeAnimatedCardFromImageImpl);
+export const makeAnimatedTextSticker = timed('!fst', makeAnimatedTextStickerImpl);
+export const makeVoiceCardSticker = timed('!fst', makeVoiceCardStickerImpl);
+export const makeAnimatedSticker = timed('!a/!fs', makeAnimatedStickerImpl);
