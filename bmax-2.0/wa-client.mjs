@@ -1764,8 +1764,11 @@ export function createWhatsAppController({
             }
           }
           // !fsw com LINK de som (Myinstants ou Melhores Memes): usa exatamente aquele som.
-          const linkItem = mode === 'fsw' && /^https?:\/\//i.test(query) ? await memes.resolveSoundLink(query).catch(() => null) : null;
-          if (mode === 'fsw' && /^https?:\/\//i.test(query) && !linkItem) {
+          // Link em qualquer posição do texto (e com pontuação no fim, ex.: "...51320/)").
+          const linkMatch = mode === 'fsw' ? query.match(/https?:\/\/[^\s]+/i) : null;
+          const link = linkMatch ? linkMatch[0].replace(/[),.;!?]+$/, '') : null;
+          const linkItem = link ? await memes.resolveSoundLink(link).catch(() => null) : null;
+          if (link && !linkItem) {
             await sendSafe(activeSock, jid, { text: `Esse link não é de um som que eu reconheça. Aceito links do *Myinstants* (página do som ou .mp3) e do *Melhores Memes* (página do post). Ou descreva o som: *${prefix}fsw risada de bebê*.` }, rawMsg);
             return;
           }

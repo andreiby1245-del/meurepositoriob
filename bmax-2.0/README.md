@@ -176,6 +176,10 @@ Tempo mínimo entre comandos por pessoa e por tipo (com aviso único de quanto f
 - **Desempenho:** os sons baixados ficam em cache em `dados/sons` (até 120 arquivos); repetir um som não baixa de novo.
 - O aviso de atualização nos grupos (2.7.0) continua valendo: a cada versão importada, os grupos recebem o que mudou.
 
+### 2.8.1 — `!fsw` com link do Myinstants corrigido
+- O erro "memes.resolveSoundLink is not a function" foi corrigido (a função existia, mas não estava exposta no objeto que o bot usa).
+- Aceita qualquer link do Myinstants: página do som com ou sem `www`, com ou sem `/pt/` ou `/en/`, com query string, link direto `.mp3`, e o link no meio de um texto. O bot pega o **som principal** da página (botão grande), não os relacionados.
+
 ## Como publicar e importar uma atualização (sem parar o bot)
 
 Vale para qualquer mudança nos arquivos do bot. Pré-requisito: o PC já estar na versão 2.2.0 ou superior — o painel local mostra a aba **Atualizações**. Se essa aba não existir, instale o pacote completo uma única vez (extraia o ZIP por cima da pasta e abra o `INICIAR-WINDOWS.bat`).

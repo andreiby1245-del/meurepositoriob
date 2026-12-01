@@ -126,14 +126,31 @@ export async function resolveSoundLink(input, fetchImpl = globalThis.fetch) {
   if (host === 'myinstants.com') {
     const direct = parsed.pathname.match(/^\/media\/sounds\/([A-Za-z0-9._()\-]+\.mp3)$/);
     if (direct) return { title: decodeURIComponent(direct[1].replace(/\.mp3$/i, '').replace(/[-_]+/g, ' ')), file: direct[1], source: 'myinstants', url: audioUrl(direct[1]), ext: 'mp3' };
-    if (/\/instant\//i.test(parsed.pathname)) {
+    // Página de som: /pt/instant/<slug>-<id>/, /en/instant/…, /instant/… (com ou sem www, com query string).
+    const instant = parsed.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?instant\/[a-z0-9-]+\/?(?:download\/?)?$/i);
+    if (instant) {
       const res = await fetchImpl(parsed.toString(), { headers, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
       if (!res.ok) return null;
-      const items = parseSearchPage(await res.text());
+      const html = await res.text();
+      // O som PRINCIPAL da página fica no botão grande (id="instant-page-button-element", data-url);
+      // os demais play() da página são sons relacionados. Sem o botão, cai no primeiro play().
+      const mainPath = html.match(/id="instant-page-button-element"[^>]*data-url="(\/media\/sounds\/[^"]+\.mp3)"/i)?.[1]
+        || html.match(/id="instant-page-button-element"[^>]*onclick="play\('([^']+\.mp3)'/i)?.[1]
+        || html.match(/onclick="play\('([^']+\.mp3)'/i)?.[1];
+      const title = decodeHtml(html.match(/<h1[^>]*id="instant-page-title"[^>]*>([^<]*)</i)?.[1]
+        || html.match(/property="og:title"[^>]*content="([^"|]+)/i)?.[1]
+        || html.match(/<title>([^<|]+)/i)?.[1] || '');
+      const items = parseSearchPage(html);
+      if (mainPath) {
+        const file = decodeURIComponent(mainPath.split('/').filter(Boolean).pop() || '');
+        if (/^[A-Za-z0-9._()\-]+\.mp3$/.test(file)) {
+          const listed = items.find(item => item.file === file);
+          return { title: (title || listed?.title || file.replace(/\.mp3$/i, '').replace(/[-_]+/g, ' ')).slice(0, 80), file, source: 'myinstants', url: audioUrl(file), ext: 'mp3' };
+        }
+      }
       if (!items.length) return null;
-      const file = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() || '');
-      const match = items.find(item => item.file.startsWith(file.replace(/-\d+$/, '').slice(0, 12))) || items[0];
-      return { ...match, ext: 'mp3' };
+      const match = items[0];
+
     }
     return null;
   }
@@ -395,5 +412,5 @@ export function createMemeCatalog({
     };
   }
 
-  return { ensure, refresh, randomAudio, audioFor, info, pick, download };
+  return { ensure, refresh, randomAudio, audioFor, info, pick, download, resolveSoundLink: url => resolveSoundLink(url, fetchImpl) };
 }
