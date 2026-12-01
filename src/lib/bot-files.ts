@@ -3,11 +3,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** Versão do bot exportado. Suba este número a cada atualização publicada. */
-export const BOT_VERSION = '2.8.0';
+export const BOT_VERSION = '2.8.1';
 
 /** Resumo do que mudou; aparece no painel do PC antes de importar. */
 export const BOT_RELEASE_NOTES =
-  'v2.8.0 — !fsw aceita o link de um som do Myinstants ou do Melhores Memes; pesquisa !p com APIs Tavily e Serper (além da Brave); !ping mostra o tempo de geração das figurinhas; boas-vindas com menção e cartão de imagem; sons baixados ficam em cache (mais rápidos).';
+  'v2.8.1 — !fsw com link do Myinstants corrigido ("resolveSoundLink is not a function"): agora aceita qualquer link do site (com/sem www, com/sem idioma, com texto junto) e pega o som principal da página, não os relacionados.';
 
 /** Arquivos de código do bot: usados no ZIP (/api/export) e na origem de atualizações (/api/update). */
 export const BOT_SCRIPT_FILES = [

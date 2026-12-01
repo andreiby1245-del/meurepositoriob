@@ -132,6 +132,10 @@ Abra \`http://127.0.0.1:3001\` no navegador ou escaneie o QR Code impresso no te
 - **Corte automático no ${settings.prefix}fs:** vídeo de qualquer duração (até 64 MB) vira figurinha com som usando os primeiros 10s. Para escolher o trecho: ${settings.prefix}fs 0:20 (começa em 20s) ou ${settings.prefix}fs 5-12.
 - **Figurinhas animadas mais rápidas:** a conversão para WebP animado ficou dezenas de vezes mais rápida.
 
+### 2.8.1
+
+- **${settings.prefix}fsw com link — corrigido:** o erro "memes.resolveSoundLink is not a function" foi resolvido. Agora vale qualquer link do Myinstants (página do som com ou sem www e com ou sem /pt/, link direto .mp3, com texto junto) e o bot pega o **som principal** da página (antes podia cair em um som relacionado).
+
 ### 2.8.0
 
 - **${settings.prefix}fsw com link:** cole o link de um som do Myinstants (página do som ou .mp3) ou de um post do Melhores Memes junto com a foto/vídeo e a figurinha sai com exatamente esse som.
