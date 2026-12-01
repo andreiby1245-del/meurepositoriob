@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { watchFile, unwatchFile } from 'node:fs';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
@@ -178,7 +178,9 @@ if (process.argv.includes('--console')) {
       try {
         await mkdir(dataDir, { recursive: true });
         await writeFile(join(dataDir, 'aviso-atualizacao.json'), JSON.stringify({ fromVersion: result.fromVersion || appVersion, toVersion: result.version, notes: updater.status().notes || null, files: result.files || [], at: new Date().toISOString() }, null, 2), 'utf8');
-      } catch {}
+      } catch (error) {
+        pushLog({ level: 'WARN', text: 'Não consegui preparar o aviso de atualização para os grupos: ' + String(error?.message || error).slice(0, 100) });
+      }
       pushLog({ level: 'OK', text: `Atualização ${origin} importada: ${result.applied} arquivo(s)${result.version ? ' · v' + result.version : ''}.` });
       if (result.restart) {
         restarting = requestRestart(result.needsInstall ? RESTART_INSTALL_CODE : RESTART_CODE);

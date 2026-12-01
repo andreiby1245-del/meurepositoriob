@@ -3,11 +3,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** Versão do bot exportado. Suba este número a cada atualização publicada. */
-export const BOT_VERSION = '2.7.0';
+export const BOT_VERSION = '2.7.1';
 
 /** Resumo do que mudou; aparece no painel do PC antes de importar. */
 export const BOT_RELEASE_NOTES =
-  'v2.7.0 — Aviso automático nos grupos quando o bot é atualizado; boas-vindas a quem entra no grupo; !menu novo, agrupado por seção com emojis.';
+  'v2.7.1 — Figurinhas: além dos 512×512 nos bytes, o tamanho agora também vai no EXIF (sticker-width/height), que é onde o WhatsApp (iOS, Web, Business) lê para exibir. Sem isso algumas figurinhas apareciam pequenas ou esticadas.';
 
 /** Arquivos de código do bot: usados no ZIP (/api/export) e na origem de atualizações (/api/update). */
 export const BOT_SCRIPT_FILES = [

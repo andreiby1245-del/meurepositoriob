@@ -70,6 +70,10 @@ export async function attachStickerMetadata(webpBuffer, meta = {}) {
   if (meta.soundSha256) {
     metadata['sound-sha256'] = String(meta.soundSha256);
   }
+  // Dimensões no EXIF: o WhatsApp (e clientes como iOS/Web/Business) leem daqui para exibir a figurinha.
+  // Sem estes campos alguns clientes aplicam um tamanho próprio e a figurinha aparece esticada ou pequena.
+  metadata['sticker-width'] = STICKER_SIZE;
+  metadata['sticker-height'] = STICKER_SIZE;
   const jsonBuf = Buffer.from(JSON.stringify(metadata), 'utf8');
   const exifHeader = Buffer.from(WA_EXIF_HEADER);
   exifHeader.writeUInt32LE(jsonBuf.length, 14);

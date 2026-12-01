@@ -3,7 +3,7 @@
 // Com FFmpeg instalado, o bloco 8 também testa o corte de vídeo de verdade; sem ele, esse bloco é pulado.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, writeFile, readdir, access } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, readdir, access } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -1083,6 +1083,65 @@ let passed = 0; const ok = name => { passed++; console.log('  ✓', name); };
   const menuMsg = sent.at(-1); assert(/「 \*Bmax 2\.0\* 」/.test(menuMsg.content.text) && /🔊 \*!fs\*/.test(menuMsg.content.text), menuMsg.content.text.slice(0, 80));
   await controller.disconnect();
   ok('boas-vindas (uma vez por pessoa, anti-spam, menção, pausável), apresentação ao entrar, aviso de atualização pós-restart (grupo + dono, consumido) e !menu agrupado');
+}
+// 22) EXIF das figurinhas: sticker-width/height = 512 (clientes que leem o tamanho do EXIF)
+{
+  const WebP = (await import('node-webpmux')).default;
+  const exifOf = async buf => { const mux = new WebP.Image(); await mux.load(buf); return JSON.parse(mux.exif.subarray(22).toString('utf8')); };
+  const photo = await sharp({ create: { width: 1600, height: 900, channels: 3, background: { r: 60, g: 120, b: 220 } } }).jpeg().toBuffer();
+  const { makeSticker, makeAnimatedCardFromImage, makeAnimatedTextSticker, makeVoiceCardSticker, makeAnimatedSticker } = await import(bot('media.mjs'));
+  const cases = [
+    ['!f foto', await makeSticker(photo, '', { packName: 'B', author: 'A' })],
+    ['!fs cartão com som', await makeAnimatedCardFromImage(photo, '', { packName: 'B', author: 'A', soundSha256: 'abc' })],
+    ['!fst texto', await makeAnimatedTextSticker('oi', { packName: 'B', author: 'A' })],
+    ['!fst voz', await makeVoiceCardSticker({ packName: 'B', author: 'A' }, { seed: 'x' })],
+  ];
+  for (const [label, buf] of cases) {
+    const exif = await exifOf(buf);
+    assert.deepEqual([exif['sticker-width'], exif['sticker-height']], [512, 512], label + ': ' + JSON.stringify(exif));
+    assert.equal(exif['sticker-pack-name'], 'B'); assert.equal(exif['sticker-pack-publisher'], 'A');
+  }
+  assert.equal((await exifOf(cases[1][1]))['sound-sha256'], 'abc', 'sound-sha256 preservado');
+  const { spawnSync } = await import('node:child_process');
+  const ff = process.env.FFMPEG_PATH || 'ffmpeg';
+  if (spawnSync(ff, ['-version'], { stdio: 'ignore' }).status === 0) {
+    const dir = await mkdtemp(join(tmpdir(), 'bmax-exif-'));
+    const gen = (name, size) => { const f = join(dir, name); assert.equal(spawnSync(ff, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30:duration=4`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', f]).status, 0); return f; };
+    for (const fit of ['contain', 'cover']) {
+      const buf = await makeAnimatedSticker(await readFile(gen('v' + fit + '.mp4', '1280x720')), { packName: 'B', author: 'A' }, { maxSeconds: 10, allowSoundLimit: true, fit });
+      const exif = await exifOf(buf); const m = await sharp(buf, { animated: true }).metadata();
+      assert.deepEqual([exif['sticker-width'], exif['sticker-height']], [512, 512], 'vídeo ' + fit);
+      assert.deepEqual([m.width, m.pageHeight], [512, 512], 'vídeo ' + fit + ' bytes');
+    }
+  }
+  ok('EXIF sticker-width/height = 512 em fotos, cartões (texto, voz, som) e vídeos (inteira e cheia); pack/autoria/sound-sha256 preservados');
+}
+// 23) aviso de atualização: fallback quando a versão que aplicou não gravou o aviso (BMAX_UPDATED_FROM + manifesto)
+{
+  const { createWhatsAppController } = await import(bot('wa-client.mjs')); const { createDataStore } = await import(bot('store.mjs'));
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-notice-'));
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'atualizacao-pendente.json'), JSON.stringify({ fromVersion: '2.7.0', toVersion: '2.7.1', files: ['media.mjs', 'package.json'] }), 'utf8');
+  const previous = process.env.BMAX_UPDATED_FROM; process.env.BMAX_UPDATED_FROM = String(Date.now());
+  try {
+    const cfg = migrateConfig(structuredClone(original)).config; cfg.channels = [];
+    const ev = new EventEmitter(); const sent = [];
+    const sock = { ev, user: { id: '5511900000000:3@s.whatsapp.net' }, end() {}, logout: async () => {}, groupMetadata: async () => ({ subject: 'Resenha' }), groupFetchAllParticipating: async () => ({ '120363000000000001@g.us': {} }), sendMessage: async (jid, c) => { sent.push({ jid, c }); return { key: { id: 'n' + sent.length } }; } };
+    const ctl = createWhatsAppController({ authDir: await mkdtemp(join(tmpdir(), 'a-')), getConfig: () => cfg, socketFactory: async () => sock, store: createDataStore(), groupAnnouncements: true, dataDir: dir });
+    await ctl.connect(); ev.emit('connection.update', { connection: 'open' }); await sleep(3300);
+    const notices = sent.filter(m => /foi atualizado/.test(m.c.text || ''));
+    assert.equal(notices.length, 2, 'grupo + dono: ' + JSON.stringify(sent.map(m => m.jid)));
+    assert(/v2\.7\.0 → v2\.7\.1/.test(notices[0].c.text) && /2 arquivos trocados/.test(notices[0].c.text), notices[0].c.text);
+    await ctl.disconnect();
+    // sem a marca do supervisor e sem aviso gravado: nada é enviado
+    delete process.env.BMAX_UPDATED_FROM;
+    const sent2 = []; const sock2 = { ...sock, sendMessage: async (jid, c) => { sent2.push({ jid, c }); return { key: { id: 'x' } }; } };
+    const ctl2 = createWhatsAppController({ authDir: await mkdtemp(join(tmpdir(), 'a-')), getConfig: () => cfg, socketFactory: async () => sock2, store: createDataStore(), groupAnnouncements: true, dataDir: dir });
+    await ctl2.connect(); ev.emit('connection.update', { connection: 'open' }); await sleep(3300);
+    assert.equal(sent2.filter(m => /foi atualizado/.test(m.c.text || '')).length, 0, 'sem marca nem aviso → silêncio');
+    await ctl2.disconnect();
+  } finally { if (previous === undefined) delete process.env.BMAX_UPDATED_FROM; else process.env.BMAX_UPDATED_FROM = previous; }
+  ok('aviso de atualização: fallback pelo manifesto quando a versão antiga não gravou; silêncio sem marca');
 }
 console.log(`\n${passed} blocos de teste passaram.`);
 process.exit(0);
