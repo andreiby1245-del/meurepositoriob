@@ -118,6 +118,9 @@ Tempo mínimo entre comandos por pessoa e por tipo (com aviso único de quanto f
 - **Boas-vindas:** quando alguém entra no grupo, o bot manda uma saudação com o nome do grupo e menciona a pessoa. Limite para não virar spam: uma vez por pessoa, no máximo 1 a cada 8 s e 20 por hora. Quando o próprio bot é adicionado, ele se apresenta. Desligue pausando `!bemvindo`.
 - **`!menu` novo:** agrupado por seção (figurinhas e som, jogos e ranking, IA, downloads, pesquisa, utilitários, respostas rápidas, geral), com um emoji por comando e cabeçalho com nome, versão e autoria. Quem personalizou o texto do menu mantém o seu.
 
+### 2.7.1 — tamanho da figurinha também no EXIF
+- Os bytes já saíam em 512×512 (2.6.1). Agora o tamanho também vai nos metadados EXIF (sticker-width e sticker-height), que é de onde o WhatsApp (iOS, Web, Business) lê para exibir. Sem isso, algumas figurinhas apareciam pequenas ou esticadas.
+
 ## Como publicar e importar uma atualização (sem parar o bot)
 
 Vale para qualquer mudança nos arquivos do bot. Pré-requisito: o PC já estar na versão 2.2.0 ou superior — o painel local mostra a aba **Atualizações**. Se essa aba não existir, instale o pacote completo uma única vez (extraia o ZIP por cima da pasta e abra o `INICIAR-WINDOWS.bat`).
